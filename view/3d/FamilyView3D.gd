@@ -475,6 +475,11 @@ func _go_indoor_spot(p: Dictionary) -> void:
 func invite_of(id: String) -> String:
 	return _people[id].get("invite", "") if _people.has(id) else ""
 
+# 誘いを途中でおしまいにする(話す画面の「○○はおしまいにしよう」。2026-11-30)
+func end_invite(id: String) -> void:
+	if _people.has(id) and _people[id].get("invite", "") != "":
+		_end_invite(_people[id])
+
 func _end_invite(p: Dictionary) -> void:
 	var was: String = p.get("invite", "")
 	p.invite = ""

@@ -60,6 +60,17 @@ const FAMILY_INVITES := {
 	"snow": "一緒に雪かきしよう(横の雪もどかしてくれる)",
 	"mill": "一緒に石臼を回そう(今日挽ける量が 2 倍)",
 }
+# 一緒に作業しているあいだに話しかけたときの、「おしまいにしよう」の行(2026-11-30 とむ「依頼に関連する会話ができるように」)
+const FAMILY_END_INVITES := {
+	"harvest": "収穫はおしまいにしよう",
+	"cook": "料理はまた今度にしよう",
+	"dinner": "夕食はおしまいにしよう(席を立つ)",
+	"explore": "生き物探しはおしまいにしよう",
+	"seeds": "種拾いはおしまいにしよう",
+	"rice": "田植えはおしまいにしよう",
+	"snow": "雪かきはおしまいにしよう",
+	"mill": "石臼はおしまいにしよう",
+}
 const FAMILY_GIFT_SPOUSE := "{呼}%sを作ったよ。
 持っていって。"
 const FAMILY_GIFT_CHILD := "{親}%sを拾ったよ!
@@ -133,16 +144,91 @@ func family_gift_text(g: Dictionary) -> String:
 		return "%sの種 %dつ" % [world.forest.SPECIES[g.species].name, int(g.count)]
 	return main._amount_text(g.item, int(g.count))
 
+# 一緒に作業しているあいだの言葉。今の進み具合(残りの区画・苗・挽ける量など)と、してくれることを話す
+func task_chat(id: String, kind: String) -> String:
+	var f := world.family
+	var child: bool = f.member(id).role == "child"
+	match kind:
+		"harvest":
+			var ripe: int = world.garden.crops.filter(func(c): return world.garden.is_ripe(c)).size()
+			if ripe == 0:
+				return "実った区画は、もうないね。
+おつかれさま。"
+			var said: String = "次はどれを採る?
+実ってるの、あと%dつあるよ!" if child else "実った区画は、あと%dつ。
+どんどん採ろう。"
+			return (said % ripe) + "
+(自分が収穫すると、となりの区画を採ってくれる)"
+		"cook":
+			if world.kitchen.pots.any(func(p): return p.get("helped", false)):
+				return "鍋、いい匂いがしてきたね。
+できあがりが楽しみ。"
+			return "ストーブの前で待ってるよ。
+何を作ろうか。
+(ストーブかかまどで仕込むと、一緒に作ってくれる)"
+		"dinner":
+			var said: String = "{親}早く食べようよ!
+おなかぺこぺこ!" if child else "冷めないうちに食べよう。"
+			return said + "
+(テーブルの東の腰掛けで H を押して食べる)"
+		"explore":
+			var found: int = f.spotted.size() if f.spotted_day == f.day_number() else 0
+			var said: String = "まだ何も見つからないね。
+木や畑のほうへ行ってみよう!"
+			if found >= f.EXPLORE_SPOTS:
+				said = "今日はいっぱい見つけたね!
+(仲良くなれるのは 1 日 %d 種類まで)" % f.EXPLORE_SPOTS
+			elif found > 0:
+				said = "今日はもう%d種類見つけたよ!
+次は何がいるかな。" % found
+			var missing: Array = world.quests.guide_missing()
+			if not missing.is_empty() and found < f.EXPLORE_SPOTS:
+				said += "
+まだ見てない%sにも会いたいな。" % main._creature_name(missing[0])
+			return said + "
+(ついてきて、近くの生き物を教えてくれる)"
+		"seeds":
+			var left: int = f.wild_pickups().size()
+			if left == 0:
+				return "林の種、全部拾えたね!"
+			return "林には、まだ種が%dか所落ちてるよ!
+(外の林で種を拾うと、近くの種をもう1つ拾ってくれる)" % left
+		"rice":
+			var seedlings: int = int(world.garden.seeds.get("rice", 0))
+			if seedlings == 0:
+				return "苗がなくなったね。
+田植えはここまで。"
+			var said: String = "泥んこ、楽しい!
+苗はあと%d本だよ!" if child else "苗はあと%d本。
+二人だと早いね。"
+			return (said % seedlings) + "
+(ついてきて、となりの空いた田んぼにも苗を植えてくれる)"
+		"snow":
+			var said: String = "雪だるまも作りたいな!" if child else "道がどんどん広くなるね。"
+			return said + "
+(横に並んで、となりの雪もどかしてくれる。U を押したまま歩く)"
+		"mill":
+			var said: String = "回すの、まかせて!" if child else "石臼のそばで待ってるよ。"
+			return said + "
+(今日はあと%dkg 手で挽ける)" % world.mill.hand_left()
+	return ""
+
 func _talk_family(id: String) -> void:
 	var f := world.family
 	var m: Dictionary = f.member(id)
 	var result: String = f.talk(id)
 	main.get_node("Family").greet(id)
-	var text := "「%s」" % family_chat(id)
+	# 一緒に作業しているあいだは、その作業の話をする(いつもの言葉の代わり。2026-11-30 とむ)
+	var kind: String = main.get_node("Family").invite_of(id)
+	var said_now: String = main.with_call(task_chat(id, kind), m.role) if kind != "" else family_chat(id)
+	var text := "「%s」" % said_now
 	if result == "gift":
 		var gift := family_gift_text(f.last_gift)
 		var said: String = main.with_call((FAMILY_GIFT_SPOUSE if m.role == "spouse" else FAMILY_GIFT_CHILD) % gift, m.role)
 		text = "「%s」\n(%sをもらった)" % [said, gift]
+		if kind != "":
+			text = "「%s」
+%s" % [said_now, text]  # 作業の話のあとに、贈り物
 		main._sfx("coin")
 	else:
 		main._sfx("open")
@@ -157,6 +243,9 @@ func family_rows() -> Array:
 	var f := world.family
 	var id: String = _family_talk.get("id", "")
 	var rows := []
+	var doing: String = main.get_node("Family").invite_of(id) if main.has_node("Family") else ""
+	if doing != "":  # 一緒に作業しているあいだは、おしまいにする行を先に
+		rows.append({"id": "end_invite", "text": FAMILY_END_INVITES[doing], "column": 0})
 	for kind in FAMILY_INVITES:
 		if f.invite_problem(id, kind) == "":
 			rows.append({"id": "invite_" + kind, "text": FAMILY_INVITES[kind], "column": 0})
@@ -168,6 +257,13 @@ func _family_action(action: String) -> void:
 	var f := world.family
 	var id: String = _family_talk.get("id", "")
 	var m: Dictionary = f.member(id)
+	if action == "end_invite" and not m.is_empty():
+		main.get_node("Family").end_invite(id)
+		main._close_shop()
+		var bye: String = "えー、もうおしまい?
+わかった、また今度ね!" if m.role == "child" else "うん、また今度にしよう。"
+		hud.show_message("%s「%s」" % [m.name, main.with_call(bye, m.role)], 5.0)
+		return
 	var kind := action.trim_prefix("invite_")
 	if m.is_empty() or not FAMILY_INVITES.has(kind):
 		return

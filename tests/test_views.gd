@@ -4082,6 +4082,7 @@ func _test_family_together() -> void:
 	view.set_night(0.0)
 	view.hours_override = 12.0
 	player.global_position = Vector3(-7.5, 0, -1.5)
+	_test_task_talk()
 	# 夕食: 昼は断られる。暗くなってから誘うと、家族が席に座る
 	main.family_talk._talk_family("masha")
 	main._on_shop_action("invite_dinner")
@@ -4508,6 +4509,76 @@ func _test_raincoat() -> void:
 	forest.today_event = keep[1]
 	forest.set_season(keep[2])
 	weather.refresh(true)
+
+# 一緒に作業しているあいだに話しかけると、その作業の話をする(2026-11-30 とむ「依頼とは関係ないデフォルトの会話になってる」)
+func _test_task_talk() -> void:
+	print("作業中の家族と話す")
+	var w = main.world
+	var f = w.family
+	var g = w.garden
+	var view: Node3D = main.get_node("Family")
+	var hud = main.get_node("HUD")
+	var talk := func(id: String) -> String:
+		main.family_talk._talk_family(id)
+		return main.family_talk._family_talk.text
+	var row_ids := func() -> Array: return main.family_talk.family_rows().map(func(r): return r.id)
+	# 何もしていないときは、いつもの言葉
+	var plain: String = talk.call("alyona")
+	_check(not plain.contains("ストーブの前で待ってるよ") and not row_ids.call().has("end_invite"), "何もしていないときは、いつもの言葉で、おしまいの行もない")
+	main._on_shop_action("close")
+	# 料理に誘っているあいだ
+	view.start_invite("alyona", "cook")
+	var cooking: String = talk.call("alyona")
+	_check(cooking.contains("ストーブの前で待ってるよ") and cooking.contains("一緒に作ってくれる"), "料理に誘っているあいだは、料理の話をする: " + cooking.replace("\n", " "))
+	_check(row_ids.call()[0] == "end_invite" and main.family_talk.family_rows()[0].text == "料理はまた今度にしよう", "おしまいにする行が先頭に出る")
+	main._on_shop_action("end_invite")
+	_check(view.invite_of("alyona") == "" and not hud.is_shop_open() and hud._message.contains("また今度にしよう"), "おしまいにできる: " + hud._message.replace("\n", " "))
+	# 子どもとの夕食: 呼びかけが入り、食べ方を教える
+	view.start_invite("masha", "dinner")
+	var dinner: String = talk.call("masha")
+	_check(dinner.contains("早く食べようよ") and dinner.contains("H を押して食べる") and not dinner.contains("{"), "夕食のあいだは、夕食の話をする: " + dinner.replace("\n", " "))
+	hud.touch_mode = true
+	var touch_dinner: String = hud._shown(dinner)
+	var touch_snow: String = hud._shown(main.family_talk.task_chat("vanya", "snow"))
+	hud.touch_mode = false
+	_check(not touch_dinner.contains("H を") and not touch_snow.contains("U を"), "タッチではキーがボタンの名前になる: %s / %s" % [touch_dinner.replace("\n", " "), touch_snow.replace("\n", " ")])
+	main._on_shop_action("end_invite")
+	_check(view.invite_of("masha") == "" and hud._message.contains("もうおしまい?"), "子どもは子どもの言葉で終わる")
+	# 進み具合が言葉に出る
+	var ripe: int = g.crops.filter(func(c): return g.is_ripe(c)).size()
+	var harvest_line: String = main.family_talk.task_chat("alyona", "harvest")
+	_check(harvest_line.contains("あと%dつ" % ripe) if ripe > 0 else harvest_line.contains("もうないね"), "収穫: 実った区画の残りを話す(%d)" % ripe)
+	var keep_rice: int = int(g.seeds.get("rice", 0))
+	g.seeds["rice"] = 4
+	_check(main.family_talk.task_chat("alyona", "rice").contains("苗はあと4本"), "田植え: 苗の残りを話す")
+	g.seeds["rice"] = 0
+	_check(main.family_talk.task_chat("alyona", "rice").contains("苗がなくなった"), "田植え: 苗がなくなったら、そう話す")
+	g.seeds["rice"] = keep_rice
+	_check(main.family_talk.task_chat("alyona", "mill").contains("あと%dkg" % w.mill.hand_left()), "石臼: 今日挽ける量を話す")
+	var keep_spotted: Array = f.spotted.duplicate()
+	var keep_spotted_day: int = f.spotted_day
+	f.spotted = ["squirrel"]
+	f.spotted_day = f.day_number()
+	_check(main.family_talk.task_chat("masha", "explore").contains("もう1種類見つけたよ"), "生き物探し: 今日見つけた数を話す")
+	f.spotted = ["squirrel", "hare", "fox"]
+	_check(main.family_talk.task_chat("masha", "explore").contains("1 日 3 種類まで"), "生き物探し: 上限まで見つけたら、そう話す")
+	f.spotted = keep_spotted
+	f.spotted_day = keep_spotted_day
+	var wild: int = f.wild_pickups().size()
+	var seeds_line: String = main.family_talk.task_chat("vanya", "seeds")
+	_check(seeds_line.contains("%dか所" % wild) if wild > 0 else seeds_line.contains("全部拾えた"), "種拾い: 林に残っている種を話す(%d)" % wild)
+	_check(main.family_talk.task_chat("vanya", "snow").contains("U を押したまま歩く"), "雪かき: してくれることを話す")
+	# 残りがあるとき(実った区画・林の種)
+	var keep_crops: Array = g.crops.duplicate()
+	var keep_pickups: Array = w.forest.pickups.duplicate()
+	g.crops.append({"pos": Vector2(40, 40), "kind": "radish", "sown_day": g.day_number() - 9, "water_days": 0, "last_watered": "", "head": 0.0})
+	var ripe_now: int = g.crops.filter(func(c): return g.is_ripe(c)).size()
+	_check(ripe_now > 0 and main.family_talk.task_chat("vanya", "harvest").contains("実ってるの、あと%dつあるよ" % ripe_now), "収穫: 実った区画があれば、残りの数を話す(%d)" % ripe_now)
+	w.forest.pickups.append({"pos": Vector2(5, -55), "species": "birch", "amount": 3})
+	w.forest.pickups.append({"pos": Vector2(9, -56), "species": "birch", "amount": 3})
+	_check(main.family_talk.task_chat("vanya", "seeds").contains("まだ種が%dか所" % f.wild_pickups().size()), "種拾い: 林に残っている種の数を話す(%d)" % f.wild_pickups().size())
+	g.crops.assign(keep_crops)
+	w.forest.pickups.assign(keep_pickups)
 
 # 訪問者と話す画面を開いたまま日付をまたぐ(レビュー S7)。日付を 1 日進めるので、3D のテストの最後に置く
 func _test_visitor_day_change() -> void:
