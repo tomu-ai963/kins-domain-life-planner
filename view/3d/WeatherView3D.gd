@@ -70,6 +70,8 @@ func _process(_delta: float) -> void:
 	global_position = Vector3(player.global_position.x, 0.0, player.global_position.z)
 	scale = Vector3.ONE * player.view_distance() / BASE_DIST
 	visible = not player.is_indoors()  # 小屋の中には降らない
+	if player.has_method("set_raincoat"):
+		player.set_raincoat(is_falling() and visible)  # 外で降っているあいだはカッパを着る(小屋・テントの中では脱ぐ)
 
 func _set_emitting(p: GPUParticles3D, on: bool) -> void:
 	if p.emitting != on:

@@ -74,24 +74,24 @@ const SPOT_SECONDS := 1.0         # 見つけるのを確かめる間隔(秒)
 const WIDE_LIMIT := 77.0          # ついてくるときに出られる範囲(外の林。Player3D.WALK_LIMIT の 1m 内)
 const HELP_ACTIONS := {"water": "water", "weed": "pull"}  # 手伝いの種類 → 体の動き
 
-# 服の色(PlayerFigure3D の look)と、足す物
+# 服の色(PlayerFigure3D の look。RAINCOAT は雨と雪の日のカッパ)と、足す物
 const LOOKS := {
-	"alyona": {"look": {"TUNIC": Color(0.86, 0.42, 0.30), "SASH": Color(0.98, 0.90, 0.62), "TROUSERS": Color(0.36, 0.30, 0.40), "HAIR": Color(0.78, 0.58, 0.30)}, "extra": "kerchief_red"},
-	"vera": {"look": {"TUNIC": Color(0.50, 0.62, 0.86), "SASH": Color(0.92, 0.92, 0.88), "TROUSERS": Color(0.30, 0.30, 0.38), "HAIR": Color(0.20, 0.12, 0.08)}, "extra": "braid"},
-	"ilya": {"look": {"TUNIC": Color(0.92, 0.90, 0.82), "SASH": Color(0.70, 0.18, 0.16), "TROUSERS": Color(0.26, 0.30, 0.40), "HAIR": Color(0.58, 0.40, 0.20)}, "extra": "beard"},
-	"mikhail": {"look": {"TUNIC": Color(0.40, 0.46, 0.28), "SASH": Color(0.50, 0.32, 0.18), "TROUSERS": Color(0.26, 0.24, 0.22), "HAIR": Color(0.12, 0.10, 0.08)}, "extra": "cap"},
+	"alyona": {"look": {"TUNIC": Color(0.86, 0.42, 0.30), "SASH": Color(0.98, 0.90, 0.62), "TROUSERS": Color(0.36, 0.30, 0.40), "HAIR": Color(0.78, 0.58, 0.30), "RAINCOAT": Color(0.80, 0.22, 0.20)}, "extra": "kerchief_red"},
+	"vera": {"look": {"TUNIC": Color(0.50, 0.62, 0.86), "SASH": Color(0.92, 0.92, 0.88), "TROUSERS": Color(0.30, 0.30, 0.38), "HAIR": Color(0.20, 0.12, 0.08), "RAINCOAT": Color(0.42, 0.62, 0.90)}, "extra": "braid"},
+	"ilya": {"look": {"TUNIC": Color(0.92, 0.90, 0.82), "SASH": Color(0.70, 0.18, 0.16), "TROUSERS": Color(0.26, 0.30, 0.40), "HAIR": Color(0.58, 0.40, 0.20), "RAINCOAT": Color(0.22, 0.40, 0.30)}, "extra": "beard"},
+	"mikhail": {"look": {"TUNIC": Color(0.40, 0.46, 0.28), "SASH": Color(0.50, 0.32, 0.18), "TROUSERS": Color(0.26, 0.24, 0.22), "HAIR": Color(0.12, 0.10, 0.08), "RAINCOAT": Color(0.62, 0.54, 0.32)}, "extra": "cap"},
 }
-# 子どもは息子か娘か(m / f)と、上から何人目か(0〜2)で服を決める
+# 子どもは息子か娘か(m / f)と、上から何人目か(0〜2)で服を決める。カッパは上の子から黄色・ほかの明るい色
 const CHILD_LOOKS := {
 	"m": [
-		{"look": {"TUNIC": Color(0.30, 0.60, 0.80), "SASH": Color(0.90, 0.70, 0.20), "TROUSERS": Color(0.30, 0.28, 0.26), "HAIR": Color(0.66, 0.48, 0.24)}, "extra": ""},
-		{"look": {"TUNIC": Color(0.36, 0.62, 0.36), "SASH": Color(0.86, 0.30, 0.22), "TROUSERS": Color(0.32, 0.30, 0.40), "HAIR": Color(0.40, 0.26, 0.14)}, "extra": "cap_small"},
-		{"look": {"TUNIC": Color(0.92, 0.58, 0.24), "SASH": Color(0.30, 0.42, 0.70), "TROUSERS": Color(0.28, 0.30, 0.26), "HAIR": Color(0.80, 0.62, 0.32)}, "extra": ""},
+		{"look": {"TUNIC": Color(0.30, 0.60, 0.80), "SASH": Color(0.90, 0.70, 0.20), "TROUSERS": Color(0.30, 0.28, 0.26), "HAIR": Color(0.66, 0.48, 0.24), "RAINCOAT": Color(0.98, 0.82, 0.18)}, "extra": ""},
+		{"look": {"TUNIC": Color(0.36, 0.62, 0.36), "SASH": Color(0.86, 0.30, 0.22), "TROUSERS": Color(0.32, 0.30, 0.40), "HAIR": Color(0.40, 0.26, 0.14), "RAINCOAT": Color(0.56, 0.80, 0.30)}, "extra": "cap_small"},
+		{"look": {"TUNIC": Color(0.92, 0.58, 0.24), "SASH": Color(0.30, 0.42, 0.70), "TROUSERS": Color(0.28, 0.30, 0.26), "HAIR": Color(0.80, 0.62, 0.32), "RAINCOAT": Color(0.98, 0.58, 0.18)}, "extra": ""},
 	],
 	"f": [
-		{"look": {"TUNIC": Color(0.62, 0.48, 0.84), "SASH": Color(0.98, 0.90, 0.56), "TROUSERS": Color(0.36, 0.30, 0.44), "HAIR": Color(0.48, 0.30, 0.16)}, "extra": "kerchief_white"},
-		{"look": {"TUNIC": Color(0.94, 0.56, 0.66), "SASH": Color(0.98, 0.96, 0.90), "TROUSERS": Color(0.44, 0.30, 0.36), "HAIR": Color(0.84, 0.66, 0.36)}, "extra": "kerchief_white"},
-		{"look": {"TUNIC": Color(0.98, 0.84, 0.36), "SASH": Color(0.40, 0.66, 0.40), "TROUSERS": Color(0.36, 0.40, 0.58), "HAIR": Color(0.56, 0.36, 0.18)}, "extra": "ribbon"},
+		{"look": {"TUNIC": Color(0.62, 0.48, 0.84), "SASH": Color(0.98, 0.90, 0.56), "TROUSERS": Color(0.36, 0.30, 0.44), "HAIR": Color(0.48, 0.30, 0.16), "RAINCOAT": Color(0.98, 0.82, 0.18)}, "extra": "kerchief_white"},
+		{"look": {"TUNIC": Color(0.94, 0.56, 0.66), "SASH": Color(0.98, 0.96, 0.90), "TROUSERS": Color(0.44, 0.30, 0.36), "HAIR": Color(0.84, 0.66, 0.36), "RAINCOAT": Color(0.96, 0.56, 0.70)}, "extra": "kerchief_white"},
+		{"look": {"TUNIC": Color(0.98, 0.84, 0.36), "SASH": Color(0.40, 0.66, 0.40), "TROUSERS": Color(0.36, 0.40, 0.58), "HAIR": Color(0.56, 0.36, 0.18), "RAINCOAT": Color(0.50, 0.76, 0.94)}, "extra": "ribbon"},
 	],
 }
 
@@ -332,6 +332,18 @@ func _process(delta: float) -> void:
 		_sync_beds()
 	_update_inside()
 	step(delta)
+	dress_for_weather()
+
+# 外で雨か雪が降っているあいだはカッパを着る(小屋・テントの中にいる人は脱ぐ。2026-11-30 とむ)
+func dress_for_weather() -> void:
+	var falling: bool = forest != null and forest.is_raining()
+	for id in _people:
+		var p: Dictionary = _people[id]
+		p.figure.set_raincoat(falling and not is_sheltered(p.pos))
+
+# その場所は屋根や布の下か(完成した小屋の中か、テントの中)
+func is_sheltered(pos: Vector2) -> bool:
+	return (family.cabin != null and family.cabin.is_inside(pos)) or family.is_in_tent(pos)
 
 # プレイヤーがテントの中にいるあいだは、布を影だけにして中を見せる
 func _update_inside() -> void:
@@ -1224,6 +1236,7 @@ func _mat(c: Color) -> Material:
 # 頭と体に足す物
 func _extra(fig: Node3D, kind: String) -> void:
 	var head: Node3D = fig.get_node("Hips/Upper/Head")
+	var before := head.get_child_count()
 	match kind:
 		"kerchief_red", "kerchief_white":  # 頭に巻いた布
 			var cloth := Color(0.80, 0.20, 0.18) if kind == "kerchief_red" else Color(0.96, 0.94, 0.88)
@@ -1245,3 +1258,7 @@ func _extra(fig: Node3D, kind: String) -> void:
 			var cap := Color(0.22, 0.22, 0.24)
 			head.add_child(Look.mesh_node(_cylinder, _mat(cap), Vector3(0, 0.14, 0.02), Vector3(0.4, 0.1, 0.4)))
 			head.add_child(Look.mesh_node(_box, _mat(cap), Vector3(0, 0.1, -0.2), Vector3(0.26, 0.02, 0.14)))
+	# 頭巾・帽子・リボンは、カッパのフードをかぶっているあいだ隠す(三つ編み・ひげは出たまま)
+	if kind in ["kerchief_red", "kerchief_white", "ribbon", "cap_small", "cap"]:
+		for i in range(before, head.get_child_count()):
+			head.get_child(i).set_meta("under_hood", true)

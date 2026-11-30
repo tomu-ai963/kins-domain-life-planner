@@ -175,6 +175,13 @@ func is_lying() -> bool:
 func set_sex(sex: String) -> void:
 	_figure.set_long_hair(sex == "f")
 
+# カッパを着る / 脱ぐ(外で雨か雪が降っているあいだ。WeatherView3D が毎フレーム決める)
+func set_raincoat(on: bool) -> void:
+	_figure.set_raincoat(on)
+
+func has_raincoat() -> bool:
+	return _figure.has_raincoat()
+
 func lie_down(spot: Vector3, lying := LYING_BASIS) -> void:
 	_lying = true
 	_posing = true

@@ -75,6 +75,7 @@ func _process(_delta: float) -> bool:
 			_test_profile_view()
 			_test_no_planting_outside()
 			_test_cabin_family()
+			_test_raincoat()
 			_test_visitor_day_change()  # 日付を進めるので、3D のテストのいちばん最後
 			main.queue_free()
 			_remove_save()
@@ -4241,6 +4242,71 @@ func _test_cabin_family() -> void:
 	w.cabin.stage = 0
 	view._sync_tent()
 	view._sync_beds()
+
+# 雨と雪の日のカッパ(2026-11-30 とむ「雨や雪の時はユーザーと配偶者や子どももカッパを着る」)
+func _test_raincoat() -> void:
+	print("雨と雪の日のカッパ")
+	var w = main.world
+	var f = w.family
+	var forest = w.forest
+	var view: Node3D = main.get_node("Family")
+	var weather = main.get_node("Weather")
+	var player: CharacterBody3D = main.get_node("Player")
+	var figure = player._figure
+	var keep := [forest.last_day, forest.today_event, forest.season]
+	var hidden_hats := func(fig: Node3D) -> Array:  # フードの下に隠す物の見え方
+		return fig.get_node("Hips/Upper/Head").get_children().filter(func(n): return n.has_meta("under_hood")).map(func(n): return n.visible)
+	player.set_indoors(false)
+	player.global_position = Vector3(30, 0, 30)
+	forest.last_day = forest.today()
+	forest.today_event = "birds"
+	forest.set_season("summer")
+	weather.refresh(true)
+	weather._process(0.0)
+	view.dress_for_weather()
+	_check(not player.has_raincoat() and not view.figure_of("alyona").has_raincoat(), "晴れの日はカッパを着ない")
+	_check(hidden_hats.call(view.figure_of("alyona")) == [true, true], "晴れの日は頭巾が見える")
+	# 雨
+	forest.today_event = "rain"
+	weather.refresh(true)
+	weather._process(0.0)
+	_check(player.has_raincoat(), "雨の日、外ではプレイヤーがカッパを着る")
+	_check(figure.get_node("Hips/Upper/Head/Hood").visible and figure.get_node("Hips/Upper/Raincoat").visible and figure.get_node("Hips/RaincoatSkirt").visible, "フード・上着・裾が見える")
+	_check(figure.get_node("Hips/Upper/ArmLSpread/ArmL/RaincoatSleeve").visible and figure.get_node("Hips/Upper/ArmRSpread/ArmR/RaincoatSleeve").visible, "両腕に袖")
+	var ids: Array = view.people_ids()
+	for id in ids:  # みんな外に立たせる
+		view._people[id].pos = Vector2(-40 + ids.find(id) * 3.0, 40)
+	view.dress_for_weather()
+	_check(ids.size() == 4 and ids.all(func(id): return view.figure_of(id).has_raincoat()), "配偶者も子どももカッパを着る")
+	_check(f.members.all(func(m): return view.look_of(m).look.has("RAINCOAT")), "一人ずつカッパの色がある")
+	_check(hidden_hats.call(view.figure_of("alyona")) == [false, false], "頭巾はフードの下に隠れる")
+	# 屋内では脱ぐ
+	view._people["masha"].pos = f.tent
+	view.dress_for_weather()
+	_check(not view.figure_of("masha").has_raincoat() and view.figure_of("vanya").has_raincoat(), "テントの中にいる子どもは脱ぐ")
+	player.set_indoors(true)
+	weather._process(0.0)
+	_check(not player.has_raincoat(), "小屋・テントの中ではプレイヤーも脱ぐ")
+	player.set_indoors(false)
+	weather._process(0.0)
+	_check(player.has_raincoat(), "外へ出るとまた着る")
+	# 雪(雪の積もる土地の冬は、同じ日が雪になる)
+	forest.set_season("winter")
+	weather.refresh(true)
+	weather._process(0.0)
+	view.dress_for_weather()
+	_check(weather._snow.emitting == forest.snowy_winter() and player.has_raincoat() and view.figure_of("alyona").has_raincoat(), "雪の日もカッパを着る")
+	# 止むと脱ぐ
+	forest.today_event = "birds"
+	weather.refresh(true)
+	weather._process(0.0)
+	view.dress_for_weather()
+	_check(not player.has_raincoat() and not ids.any(func(id): return view.figure_of(id).has_raincoat()), "降っていない日は脱ぐ")
+	_check(not figure.get_node("Hips/Upper/Head/Hood").visible and hidden_hats.call(view.figure_of("alyona")) == [true, true], "フードが消えて、頭巾がまた見える")
+	forest.last_day = keep[0]
+	forest.today_event = keep[1]
+	forest.set_season(keep[2])
+	weather.refresh(true)
 
 # 訪問者と話す画面を開いたまま日付をまたぐ(レビュー S7)。日付を 1 日進めるので、3D のテストの最後に置く
 func _test_visitor_day_change() -> void:

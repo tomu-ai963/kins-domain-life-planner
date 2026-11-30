@@ -45,6 +45,8 @@ const TUNIC := Color(0.22, 0.48, 0.92)  # 遠くからでも見つけやすい�
 const SASH := Color(0.80, 0.26, 0.20)
 const TROUSERS := Color(0.34, 0.30, 0.27)
 const BOOTS := Color(0.28, 0.17, 0.10)
+const RAINCOAT := Color(0.16, 0.44, 0.94)        # プレイヤーのカッパ(遠くから見つけやすい青のまま)
+const RAINCOAT_BUTTON := Color(0.95, 0.95, 0.92)
 
 const HIP_Y := 0.66
 const STRIDE_SPEED := 10.0  # 手足を振る速さ(rad/s)。歩く速さ 5 m/s に合わせた
@@ -78,6 +80,8 @@ var _action := ""           # 今している作業。なければ ""
 var _action_t := 0.0        # 作業の進み具合 0〜1
 var _tools := {}            # 道具の名前 → Node3D
 var _spout: Node3D          # じょうろの注ぎ口
+var _raincoat_on := false   # カッパを着ている
+var _raincoat_parts := []   # カッパの部品(はじめて着るときに作る)
 
 func _ready() -> void:
 	_build()
@@ -342,6 +346,48 @@ func set_long_hair(on: bool) -> void:
 
 func has_long_hair() -> bool:
 	return get_node_or_null("Hips/Upper/Head/LongHair") != null
+
+# ── カッパ(2026-11-30 とむ「雨や雪の時はカッパを着る」) ─────────────
+# 外で雨か雪が降っているあいだ着る(着せるかは Player3D / FamilyView3D が天気と屋内で決める)。
+# フード・上着・腰から下の裾・袖を、服の上に少し大きく重ねる。色は look の RAINCOAT(なければ RAINCOAT)。
+# 上着は上体に、裾は腰に付けるので、かがんでも裾は足のまわりに残る。
+# 頭に付けた物のうち meta "under_hood" のもの(頭巾・帽子・リボン)は、着ているあいだ隠す
+func set_raincoat(on: bool) -> void:
+	if on == _raincoat_on:
+		return
+	_raincoat_on = on
+	if on and _raincoat_parts.is_empty():
+		_build_raincoat()
+	for n in _raincoat_parts:
+		n.visible = on
+	var head: Node3D = get_node_or_null("Hips/Upper/Head")
+	if head != null:
+		for n in head.get_children():
+			if n.has_meta("under_hood"):
+				n.visible = not on
+
+func has_raincoat() -> bool:
+	return _raincoat_on
+
+func _build_raincoat() -> void:
+	var coat := Look.mat(look.get("RAINCOAT", RAINCOAT))
+	var add := func(node_name: String, parent: Node3D, mesh: Mesh, pos: Vector3, scl := Vector3.ONE) -> void:
+		_part(node_name, parent, mesh, coat, pos, scl)
+		_raincoat_parts.append(parent.get_child(parent.get_child_count() - 1))
+	add.call("Raincoat", _upper, _cone(0.165, 0.226, 0.48), Vector3(0.0, 0.2, 0.0))
+	add.call("RaincoatShoulders", _upper, _ball(), Vector3(0.0, 0.39, 0.0), Vector3(0.37, 0.15, 0.24))
+	add.call("RaincoatSkirt", _hips, _cone(0.218, 0.25, 0.3), Vector3(0.0, HIP_Y - 0.15, 0.0))
+	for arm in [_arm_l, _arm_r]:
+		add.call("RaincoatSleeve", arm, _capsule(0.068, 0.40), Vector3(0.0, -0.17, 0.0))
+	# フード: 髪を包んで、前は顔が見えるように後ろへずらす
+	add.call("Hood", get_node("Hips/Upper/Head"), _ball(), Vector3(0.0, 0.065, 0.085), Vector3(0.47, 0.44, 0.41))
+	# 前のボタン(上着の前の面に 3 つ)
+	var button := Look.mat(RAINCOAT_BUTTON)
+	for i in range(3):
+		var y := 0.36 - i * 0.12
+		var r := lerpf(0.165, 0.226, (0.44 - y) / 0.48)  # その高さの上着の半径
+		_part("RaincoatButton", _upper, _ball(), button, Vector3(0.0, y, -r - 0.004), Vector3.ONE * 0.035)
+		_raincoat_parts.append(_upper.get_child(_upper.get_child_count() - 1))
 
 func _build_leg(node_name: String, x: float, trousers: Material, boots: Material) -> Node3D:
 	var leg := _pivot(node_name, _hips, Vector3(x, HIP_Y, 0.0))
