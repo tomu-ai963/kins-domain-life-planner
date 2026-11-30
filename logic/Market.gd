@@ -349,13 +349,19 @@ func sell_price(item: String) -> int:
 
 # 収穫物 item を全部売る。売れた金額を返す(持っていなければ 0)
 func sell_all(item: String) -> int:
+	return sell(item, count_of(item))
+
+# 収穫物 item を count だけ売る(持っている数より多ければ持っている分だけ。2026-11-30 とむ「売る数を選べるように」)。
+# 売れた金額を返す(持っていないか、count が 0 以下なら 0)
+func sell(item: String, count: int) -> int:
 	var pile: Dictionary = pile_of(item)
 	var key := key_of(item)
-	var n := int(pile.get(key, 0))
+	var have := int(pile.get(key, 0))
+	var n := mini(count, have)
 	if n <= 0 or not SELL_PRICES.has(item):
 		return 0
 	var income: int = n * sell_price(item)
-	pile[key] = 0
+	pile[key] = have - n
 	money += income
 	changed.emit()
 	_stock_shown(item)

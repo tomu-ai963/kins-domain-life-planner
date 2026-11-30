@@ -1388,6 +1388,10 @@ func shop_rows() -> Array:
 		return [{"id": "close", "text": "立つ(H / Esc)", "column": 0}]
 	return market_panel.market_rows()
 
+# 右の画面を描き直すとき、フォーカスを移す行の id(1 回だけ。なければ "")。市場で売る数を選ぶ行に変わったとき
+func take_shop_focus() -> String:
+	return market_panel.take_focus() if _panel == "market" else ""
+
 # 右の画面に今出す行。市場は、今のページの品とページを送る行(ほかの画面は全部)
 func visible_shop_rows() -> Array:
 	var left: int = kitchen_panel._cook_page if _panel == "kitchen" or _panel == "table" else market_panel._buy_page
@@ -1414,6 +1418,7 @@ func _close_shop() -> void:
 		$Player.set_rocking(false)
 		$Cabin.set_rocking(false)
 	_sfx("click")
+	market_panel.cancel_sell()  # 売る数を選んでいたら、次に開くときは品の一覧から
 	$HUD.close_shop()
 	$Player.set_physics_process(true)
 	if was_sitting and $Player.has_method("stand_up"):

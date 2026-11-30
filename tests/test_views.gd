@@ -34,6 +34,7 @@ func _process(_delta: float) -> bool:
 			_test_player_figure()
 			_test_ground()
 			_test_3d_market_and_pickups()
+			_test_sell_count()
 			_test_market_no_rebuild()
 			_test_3d_garden()
 			_test_3d_cabin()
@@ -424,6 +425,7 @@ func _test_3d_market_and_pickups() -> void:
 	_check(w.market.money == money - 60, "画面から白樺の種を買える")
 	w.forest.produce.apple = 4
 	main._on_shop_action("sell_apple")
+	main._on_shop_action("count_sell")  # 売る数(はじめは全部)を決めて売る
 	_check(w.market.money == money - 60 + 60 and w.forest.produce.apple == 0, "画面からリンゴを売れる")
 	main._on_shop_action("close")
 	_check(not hud.is_shop_open() and player.is_physics_processing(), "閉じるとまた歩ける")
@@ -506,6 +508,7 @@ func _test_3d_garden() -> void:
 	main._toggle_shop()
 	var money: int = w.market.money
 	main._on_shop_action("sell_radish")
+	main._on_shop_action("count_sell")  # 売る数(はじめは全部)を決めて売る
 	_check(w.market.money == money + 240 and g.produce.radish == 0, "画面から野菜を売れる")
 	_check(not has_row.call("sell_radish"), "売り切ると、売る行が消える")
 	main._on_shop_action("garlic_seed")
@@ -1102,6 +1105,7 @@ func _test_sound_view() -> void:
 	_check(audio.last_played == "coin", "買うとお金の音")
 	f.produce.apple = 2
 	main._on_shop_action("sell_apple")
+	main._on_shop_action("count_sell")  # 売る数(はじめは全部)を決めて売る
 	_check(audio.last_played == "coin", "売るとお金の音")
 	main._on_shop_action("sell_apple")
 	_check(audio.last_played == "click", "売るものがなければ、お金の音はしない")
@@ -1260,6 +1264,7 @@ func _test_fruit_view() -> void:
 	_check(main.produce_line().contains("サクランボ 3kg"), "持ち物に出る")
 	_check(main.shop_rows().any(func(r): return r.id == "sell_cherry" and r.text.contains("サクランボ 3kg × 60₽")), "市場に売る行が出る")
 	main._on_shop_action("sell_cherry")
+	main._on_shop_action("count_sell")  # 売る数(はじめは全部)を決めて売る
 	_check(f.produce.cherry == 0, "売れる")
 	_check(main.kitchen_panel.kitchen_rows().any(func(r): return r.id == "cook_cherry_jam" and r.text.contains("サクランボ 3kg") and r.text.contains("4瓶")), "ストーブの料理に出る")
 	var room: Node3D = main.get_node("Cabin")
@@ -1375,6 +1380,7 @@ func _test_hive_view() -> void:
 	_check(main.shop_rows().any(func(r): return r.id == "sell_honey" and r.text.contains("はちみつ 3kg × 200₽")), "市場に売る行が出る")
 	var money: int = w.market.money
 	main._on_shop_action("sell_honey")
+	main._on_shop_action("count_sell")  # 売る数(はじめは全部)を決めて売る
 	_check(w.market.money == money + 600, "売れる")
 	figure._process(10.0)
 
@@ -2981,6 +2987,7 @@ func _test_furniture() -> void:
 	_test_market_pages()
 	var money: int = w.market.money
 	main._on_shop_action("sell_sauce")
+	main._on_shop_action("count_sell")  # 売る数(はじめは全部)を決めて売る
 	_check(w.market.money == money + 750 and _room_pieces(view, "Food").is_empty(), "売るとお金が増え、テーブルから消える")
 	w.forest.season = real_season
 	# はちみつの料理: 画面から仕込めて、ピャーニクは平たく、スビーテンは瓶で並ぶ
@@ -4242,6 +4249,86 @@ func _test_cabin_family() -> void:
 	w.cabin.stage = 0
 	view._sync_tent()
 	view._sync_beds()
+
+# 市場で売る数を選ぶ(2026-11-30 とむ「収穫した作物を売るとき、売れる数を選択できるように」)
+func _test_sell_count() -> void:
+	print("売る数を選ぶ")
+	var w = main.world
+	var g = w.garden
+	var m = w.market
+	var hud = main.get_node("HUD")
+	var player: CharacterBody3D = main.get_node("Player")
+	var keep_pos: Vector3 = player.global_position
+	var row := func(id): 
+		for r in main.visible_shop_rows():
+			if r.id == id:
+				return r
+		return null
+	var focused := func() -> String:
+		var b = hud.get_viewport().gui_get_focus_owner()
+		return b.text if b is Button else ""
+	player.global_position = Vector3(0, 0, 54)
+	main._panel = "market"
+	if not hud.is_shop_open():
+		main._toggle_shop()
+	g.produce.radish = 25
+	var price: int = m.sell_price("radish")
+	var name: String = main.produce_name("radish")
+	var unit: String = main.produce_unit("radish")
+	var money: int = m.money
+	main.market_panel._sell_page = main.market_panel._sell_page_of("radish")
+	hud.refresh_shop()
+	main._on_shop_action("sell_radish")
+	_check(m.money == money and g.produce.radish == 25, "売る行を押しただけでは売れない")
+	_check(row.call("count_sell") != null and row.call("count_sell").text == "売る: %s 25%s(+%d₽)" % [name, unit, 25 * price], "はじめは全部の数で、金額も出る")
+	_check(focused.call().begins_with("売る: %s 25" % name), "決める行にフォーカスが移る(そのまま押せば全部売れる)")
+	_check(row.call("page_sell") == null and row.call("sell_radish") == null, "数を選んでいるあいだ、売る列はほかの品を出さない")
+	_check(row.call("count_up10") != null and row.call("close") != null and row.call("count_back") != null, "10 ずつ増減・やめる・閉じるの行がある")
+	var down_button: Button = hud._shop_columns[1].get_children().filter(func(b): return b.text == hud._shown(row.call("count_down").text))[0]
+	down_button.grab_focus()  # 押したボタンにはフォーカスが来る(クリック・タップ・Enter)
+	down_button.pressed.emit()
+	_check(main.market_panel.sell_count == 24 and row.call("count_sell").text.contains("24%s(+%d₽)" % [unit, 24 * price]), "1つ減らすと数と金額が変わる")
+	_check(focused.call() == hud._shown(row.call("count_down").text), "押した行にフォーカスが残る(続けて押せる)")
+	main._on_shop_action("count_down10")
+	main._on_shop_action("count_up")
+	_check(main.market_panel.sell_count == 15, "10減らす・1つ増やす")
+	main._on_shop_action("count_up10")
+	main._on_shop_action("count_up10")
+	main._on_shop_action("count_up")
+	_check(main.market_panel.sell_count == 25, "持っている数より多くはならない")
+	main._on_shop_action("count_one")
+	main._on_shop_action("count_down")
+	_check(main.market_panel.sell_count == 1, "1つより少なくはならない")
+	main._on_shop_action("count_all")
+	_check(main.market_panel.sell_count == 25, "全部にする")
+	main._on_shop_action("count_one")
+	main._on_shop_action("count_up")
+	main._on_shop_action("count_up")
+	main._on_shop_action("count_sell")
+	_check(m.money == money + 3 * price and g.produce.radish == 22, "選んだ 3kg だけ売れる")
+	_check(hud._message.contains("%sを3%s売った(+%d₽)(残り 22%s)" % [name, unit, 3 * price, unit]), "売った数と残りを知らせる: %s" % hud._message)
+	_check(row.call("page_sell") != null and row.call("sell_radish") != null and row.call("count_sell") == null, "売ると品の一覧に戻る")
+	_check(focused.call().begins_with("売る品:"), "戻るとページの行にフォーカス")
+	# やめる
+	main._on_shop_action("sell_radish")
+	main._on_shop_action("count_back")
+	_check(g.produce.radish == 22 and row.call("sell_radish") != null, "やめると売らずに一覧に戻る")
+	# 選んでいる途中で閉じると、次は一覧から
+	main._on_shop_action("sell_radish")
+	main._on_shop_action("close")
+	main._toggle_shop()
+	_check(row.call("count_sell") == null and row.call("page_sell") != null and g.produce.radish == 22, "途中で閉じると売らず、次に開くと一覧から")
+	# 10 以下なら 10 ずつの行は出さない
+	g.produce.radish = 4
+	main._on_shop_action("sell_radish")
+	_check(row.call("count_up10") == null and row.call("count_all").text.contains("4%s" % unit), "10 以下なら 10 ずつの行は出ない")
+	# 選んでいるあいだに品がなくなったら一覧へ
+	g.produce.radish = 0
+	hud.refresh_shop()
+	_check(row.call("count_sell") == null and row.call("page_sell") != null, "品がなくなると一覧に戻る")
+	main._on_shop_action("close")
+	m.money = money
+	player.global_position = keep_pos
 
 # 雨と雪の日のカッパ(2026-11-30 とむ「雨や雪の時はユーザーと配偶者や子どももカッパを着る」)
 func _test_raincoat() -> void:

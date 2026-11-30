@@ -70,6 +70,18 @@ func _test_buy_and_sell() -> void:
 	f.produce.apple = 20
 	_check(m.sell_all("apple") == 300 and m.money == 740 and f.produce.apple == 0, "リンゴ 20 個を売ると 300₽(1 個 15₽)")
 	_check(m.sell_all("apple") == 0 and m.money == 740, "売るリンゴがなければ 0₽")
+	# 数を選んで売る(2026-11-30 とむ「売れる数を選択できるように」)
+	f.produce.apple = 10
+	_check(m.sell("apple", 3) == 45 and m.money == 785 and f.produce.apple == 7, "リンゴ 3 個だけ売ると 45₽、7 個残る")
+	_check(m.sell("apple", 20) == 105 and m.money == 890 and f.produce.apple == 0, "持っているより多く選んでも、持っている分だけ売れる")
+	f.produce.apple = 4
+	_check(m.sell("apple", 0) == 0 and m.sell("apple", -2) == 0 and f.produce.apple == 4 and m.money == 890, "0 個以下では何も売れない")
+	_check(m.sell("nothing", 1) == 0 and m.money == 890, "値段のない品は売れない")
+	w.garden.produce.radish = 6
+	_check(m.sell("radish", 2) == 2 * m.sell_price("radish") and w.garden.produce.radish == 4, "野菜も数を選んで売れる")
+	f.produce.apple = 0
+	w.garden.produce.radish = 0
+	m.money = 740
 	_check(Forest.apple_yield(6.0) == 5 and Forest.apple_yield(8.0) == 15 and Forest.apple_yield(9.0) == 20 and Forest.apple_yield(40.0) == 20, "収穫量は樹齢 6 年で 5 個、1 年ごとに 5 個増えて、上限 20 個")
 
 func _test_saplings() -> void:

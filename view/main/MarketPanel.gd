@@ -34,6 +34,11 @@ const WILD_SEEDS_PER_PAGE := 10  # 自然の木の種の売る列は 10 種類�
 const SELL_GROUPS := {"root": 1, "imo": 1, "fruit": 2, "leaf": 3, "bean": 4, "aroma": 3}
 var _buy_page := 0           # 市場の買う列の今のページ(閉じても覚えておく)
 var _sell_page := 0          # 市場の売る列の今のページ
+# 売る数を選んでいる品(2026-11-30 とむ「売れる数を選択できるように」)。"" なら売る列は品の一覧。
+# 売る行を押すと、売る列が数を選ぶ行に変わる。はじめの数は持っている全部(全部売るなら今までどおり 2 回押すだけ)
+var selling := ""
+var sell_count := 0
+var _focus_once := ""        # 次に描き直すとき、この行にフォーカスを移す(数を選ぶ行に変わったとき)
 
 func _init(m: MainScript) -> void:
 	main = m
@@ -84,6 +89,12 @@ func market_rows() -> Array:
 		rows.append({"id": g.id, "text": label, "column": 0, "page": page})
 		if g.form == "crop_seed" and g.species in ordering:
 			rows.append(_order_row(g.species, page))
+	if selling != "" and main.produce_count(selling) <= 0:
+		selling = ""  # 売る品がなくなった
+	if selling != "":
+		rows.append_array(_count_rows())
+		rows.append({"id": "close", "text": "閉じる(B / Esc)", "column": 1})
+		return rows
 	var sell_next: int = (_sell_page + 1) % SELL_PAGES.size()
 	rows.append({"id": "page_sell", "text": "売る品: %s(押すと次: %s %d種類)" % [SELL_PAGES[_sell_page], SELL_PAGES[sell_next], _held_kinds(sell_next)], "column": 1})
 	for item in m.SELL_PRICES:
@@ -94,6 +105,74 @@ func market_rows() -> Array:
 			rows.append({"id": "sell_" + item, "text": "売る: %s %d%s × %d₽%s" % [main.produce_name(item), n, main.produce_unit(item), m.sell_price(item), dear], "column": 1, "page": _sell_page_of(item)})
 	rows.append({"id": "close", "text": "閉じる(B / Esc)", "column": 1})
 	return rows
+
+# 売る数を選ぶ行(売る列)。いちばん上が決める行で、数を変えると金額も変わる。数は品の単位で数える(kg・個・瓶・粒・鉢)
+func _count_rows() -> Array:
+	var have: int = main.produce_count(selling)
+	sell_count = clampi(sell_count, 1, have)
+	var unit: String = main.produce_unit(selling)
+	var price: int = world.market.sell_price(selling)
+	var rows := [
+		{"id": "count_sell", "text": "売る: %s %d%s(+%d₽)" % [main.produce_name(selling), sell_count, unit, sell_count * price], "column": 1},
+		{"id": "count_up", "text": "1%s増やす(持っている %d%s・1%s %d₽)" % [unit, have, unit, unit, price], "column": 1},
+		{"id": "count_down", "text": "1%s減らす" % unit, "column": 1},
+	]
+	if have > 10:
+		rows.append({"id": "count_up10", "text": "10%s増やす" % unit, "column": 1})
+		rows.append({"id": "count_down10", "text": "10%s減らす" % unit, "column": 1})
+	rows.append({"id": "count_one", "text": "1%sにする" % unit, "column": 1})
+	rows.append({"id": "count_all", "text": "全部にする(%d%s)" % [have, unit], "column": 1})
+	rows.append({"id": "count_back", "text": "やめる(売る品の一覧に戻る)", "column": 1})
+	return rows
+
+# 売る数を選ぶ行を押したとき
+func _count_action(id: String) -> void:
+	var have: int = main.produce_count(selling)
+	match id:
+		"count_up":
+			sell_count += 1
+		"count_down":
+			sell_count -= 1
+		"count_up10":
+			sell_count += 10
+		"count_down10":
+			sell_count -= 10
+		"count_one":
+			sell_count = 1
+		"count_all":
+			sell_count = have
+		"count_back":
+			selling = ""
+			_focus_once = "page_sell"
+		"count_sell":
+			var item := selling
+			var n := mini(sell_count, have)
+			var income: int = world.market.sell(item, n)
+			main._sfx("coin" if income > 0 else "click")
+			if income > 0:
+				var left: int = main.produce_count(item)
+				var rest := "(残り %d%s)" % [left, main.produce_unit(item)] if left > 0 else ""
+				hud.show_message("%sを%d%s売った(+%d₽)%s" % [main.produce_name(item), n, main.produce_unit(item), income, rest])
+			else:
+				hud.show_message("売る%sがない" % main.produce_name(item))
+			selling = ""
+			_focus_once = "page_sell"
+			world.save_game()
+			hud.refresh_shop()
+			return
+	sell_count = clampi(sell_count, 1, maxi(1, have))
+	main._sfx("click")
+	hud.refresh_shop()
+
+# 売る数を選ぶのをやめる(市場を閉じたとき)
+func cancel_sell() -> void:
+	selling = ""
+
+# 次の描き直しでフォーカスを移す行(1 回だけ)
+func take_focus() -> String:
+	var id := _focus_once
+	_focus_once = ""
+	return id
 
 # 春の種の注文の行
 func _order_row(kind: String, page: int) -> Dictionary:
@@ -153,11 +232,21 @@ func _market_action(id: String) -> void:
 			hud.show_message("%sを注文した(-%d₽)。%d月1日に届く(店頭より%d₽安い)" % [world.garden.CROPS[kind].seed_name, price, world.region.winter_end_month(), int(m.good(kind + "_seed").price) - price], 5.0)
 		else:
 			hud.show_message("お金が足りない(%d₽ 必要)" % price)
+	elif id.begins_with("count_"):
+		_count_action(id)
+		return
 	elif id.begins_with("sell_"):
+		# 売る列を、数を選ぶ行に変える(売るのは「売る: ○○ N個」を押したとき)
 		var item := id.trim_prefix("sell_")
-		var income: int = m.sell_all(item)
-		main._sfx("coin" if income > 0 else "click")
-		hud.show_message("%sを売った(+%d₽)" % [main.produce_name(item), income] if income > 0 else "売る%sがない" % main.produce_name(item))
+		main._sfx("click")
+		if main.produce_count(item) <= 0:
+			hud.show_message("売る%sがない" % main.produce_name(item))
+			return
+		selling = item
+		sell_count = main.produce_count(item)
+		_focus_once = "count_sell"
+		hud.refresh_shop()
+		return
 	else:
 		var g: Dictionary = m.good(id)
 		var result: String = m.buy(id)

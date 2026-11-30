@@ -251,6 +251,8 @@ func refresh_shop() -> void:
 	_shop_money.text = _shown(_main.shop_header())
 	var rows: Array = _main.visible_shop_rows()
 	var row_height := _touch_row_height(rows)
+	var focus_id: String = _main.take_shop_focus() if _main.has_method("take_shop_focus") else ""
+	var focus_button: Button = null
 	for row in rows:
 		var b := Button.new()
 		b.text = _shown(row.text)
@@ -258,9 +260,14 @@ func refresh_shop() -> void:
 		b.custom_minimum_size.y = row_height
 		b.pressed.connect(func(): shop_action.emit(row.id))
 		_shop_columns[row.column].add_child(b)
+		if row.id == focus_id:
+			focus_button = b
 	if is_shop_open():
-		var col: VBoxContainer = _shop_columns[focused_col]
-		col.get_child(mini(focused_row, col.get_child_count() - 1)).grab_focus()
+		if focus_button != null:  # 行の並びが変わったとき(市場の売る数を選ぶ行など)は、決めた行へ
+			focus_button.grab_focus()
+		else:
+			var col: VBoxContainer = _shop_columns[focused_col]
+			col.get_child(mini(focused_row, col.get_child_count() - 1)).grab_focus()
 
 # タッチのときの行の高さ。指で押せる高さにしたいが、行が多い画面は画面に収まる高さにする
 func _touch_row_height(rows: Array) -> float:
