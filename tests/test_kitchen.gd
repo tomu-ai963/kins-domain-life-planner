@@ -360,6 +360,10 @@ func _test_places() -> void:
 func _test_tomorrow_garden() -> void:
 	print("日記: 明日の畑")
 	var w := _world()
+	# 明日が霜の降りる日(今までのルールでは 12〜2 月)だと、霜に弱いラディッシュは「明日の霜で枯れる」に数えられる。
+	# 霜の降りない秋の日に決めておく(実際の日付で流すと、11/30〜2 月末は失敗していた。2026-11-30)
+	w.time.set_today("2026-10-15")
+	w.forest.last_day = w.forest.today()
 	var g := w.garden
 	var today: String = w.forest.today()
 	var c := _radish(g, 5)  # 今 2.5 日ぶん、明日 3.0 日ぶん

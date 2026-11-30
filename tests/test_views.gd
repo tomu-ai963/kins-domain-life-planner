@@ -1429,7 +1429,12 @@ func _test_shiitake_view() -> void:
 	_check(main.shiitake_line() == "日陰: 0 で原木を置ける(コナラ・クヌギの丸太 1本・種駒 1袋)", "日陰で置けることが出る: " + main.shiitake_line())
 	_check(main.near_action() == [KEY_0, "原木を置く"] and hud.action_text() == "0 原木を置く", "体のそばの札")
 	hud.touch_mode = true
+	# 訪問者が来ている日は、足元の行より訪問者の案内が先に出るので、来ていない日にする
+	# (実際の日付で流すと、訪問者の来る 5 日に 2 日は失敗していた。2026-11-30)
+	var keep_visit: Dictionary = w.visitors.visit
+	w.visitors.visit = {}
 	_check(hud._shown(hud._here_line()) == "日陰: メニューの「原木」で原木を置ける(コナラ・クヌギの丸太 1本・種駒 1袋)", "タッチでは 0 がボタンの名前になる: " + hud._shown(hud._here_line()))
+	w.visitors.visit = keep_visit
 	hud.touch_mode = false
 	_press(KEY_0)
 	_check(s.logs.size() == 1 and c.oak_log_count() == 0 and s.spawn == 0 and hud._message.contains("種駒を打ち込んで"), "0 で日陰に置く: " + hud._message.left(40))
@@ -3086,12 +3091,18 @@ func _test_furniture() -> void:
 	player.set_night(0.0)
 
 	# 日記の中身は今の状態に合わせて変わる
+	# 明日が霜の降りる日(今までのルールでは 12〜2 月)だと、ラディッシュは「明日の霜で枯れる」に数えられるので、
+	# このあいだだけ霜の降りない秋の日にする(実際の日付で流すと、11/30〜2 月末は失敗していた。2026-11-30)
+	var keep_offset: int = w.time.offset_seconds
+	w.time.set_today("2026-10-15")
 	var g = w.garden
 	g.crops.clear()
 	g.crops.append({"pos": Vector2(40, 40), "kind": "radish", "sown_day": g.day_number() - 5, "water_days": 0, "last_watered": "", "head": 0.0})
 	var d: String = main.kitchen_panel.diary_text()
 	_check(d.contains("収穫できる区画: 1") and d.contains("まだ水をやっていない区画が 1"), "明日収穫できる区画とやり残しが出る")
 	_check(d.contains("鍋が空いている"), "鍋が空いていると出る")
+	g.crops.clear()
+	w.time.offset_seconds = keep_offset
 	g.crops.clear()
 	k.pot = {"recipe": "jam", "start_day": k.forest.day_number()}
 	_check(main.kitchen_panel.diary_text().contains("鍋のリンゴジャムを受け取れる"), "明日できる鍋が出る")
