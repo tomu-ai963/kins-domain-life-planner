@@ -3968,6 +3968,40 @@ func _test_family_together() -> void:
 	_check(int(k.stock.sauce) == sauce_before + int(k.RECIPES.sauce.output) + 1 and hud._message.contains("一緒に作ったぶん +1瓶"), "できる数が増える: " + hud._message.left(60))
 	var cook_done: bool = steps.call(func(): return view.invite_of("alyona") == "")
 	_check(cook_done, "かき混ぜたあと、いつもの暮らしに戻る")
+	# 夜、ストーブの前にいる配偶者を料理に誘っても、部屋の真ん中へ歩き直さない(2026-11-30 とむ: 戻ってきた配偶者と
+	# ストーブのあいだに挟まれて動けなくなった)
+	var al: Dictionary = view._people["alyona"]
+	var spot: Vector2 = view.indoor_spot("alyona")[0]
+	view.set_night(1.0)
+	view.hours_override = 19.0
+	al.pos = spot
+	al.indoor = true
+	al.settled = true
+	al.look_at = view.indoor_spot("alyona")[1]
+	view._stand(al)
+	al.wait = 5.0
+	var stand_at: Vector2 = w.cabin.site + Vector2(1.55, -0.95)  # ストーブのそば(配偶者とは重ならない)
+	player.global_position = Vector3(stand_at.x, 0, stand_at.y)
+	_check(w.cabin.is_at_stove(stand_at) and not view.overlaps_player(al), "前提: 自分はストーブのそば、配偶者はいつもの場所")
+	view.start_invite("alyona", "cook")
+	var walked := false
+	for _i in range(60):
+		view.step(0.1)
+		walked = walked or view.state_of("alyona") == "walk"
+	_check(not walked and view.person_pos("alyona") == spot and view.cook_helper() == "alyona", "もうストーブの前にいれば、歩き直さずにそのまま待つ")
+	_check(not al.shape.disabled, "立っている配偶者には当たり判定がある")
+	# 自分が立っている場所に家族が立ち止まっても、離れるまで当たり判定を入れない(中に閉じ込められないように)
+	player.global_position = Vector3(spot.x + 0.1, 0, spot.y)
+	view._stand(al)
+	view.step(0.1)
+	_check(al.shape.disabled, "自分と重なっているあいだは、家族の当たり判定を入れない")
+	player.global_position = Vector3(spot.x - 1.2, 0, spot.y)
+	view.step(0.1)
+	_check(not al.shape.disabled, "離れると当たり判定が入る")
+	view._end_invite(al)
+	view.set_night(0.0)
+	view.hours_override = 12.0
+	player.global_position = Vector3(-7.5, 0, -1.5)
 	# 夕食: 昼は断られる。暗くなってから誘うと、家族が席に座る
 	main.family_talk._talk_family("masha")
 	main._on_shop_action("invite_dinner")

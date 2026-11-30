@@ -39,6 +39,8 @@ const NEAR_PLAYER := 0.25        # 歩く先にプレイヤーのそばを選ぶ
 const WANDER_TRIES := 8
 const BODY_RADIUS := 0.3
 const BODY_HEIGHT := 1.6
+const PLAYER_RADIUS := 0.3       # プレイヤーの当たり判定の半径(Player3D.tscn)。重なっているあいだは家族の当たり判定を入れない
+const AT_SPOT := 0.4             # 家の中で、行き先からこの距離にいれば着いている(歩き直さない)
 const TENT_HEIGHT := 2.2          # テントの高さ(m)。人が立てる高さ
 const WALL_T := 0.12              # テントの当たり判定の壁の厚み
 const BEDROLL_COLORS := [Color(0.24, 0.42, 0.70), Color(0.70, 0.30, 0.26), Color(0.36, 0.56, 0.34), Color(0.84, 0.62, 0.26), Color(0.56, 0.40, 0.66)]
@@ -372,6 +374,7 @@ func player_lying_spot() -> Vector3:
 func step(delta: float) -> void:
 	for id in _people:
 		_step_person(_people[id], delta)
+		_update_solid(_people[id])
 
 func _step_person(p: Dictionary, delta: float) -> void:
 	var home = family.home_pos()
@@ -658,7 +661,7 @@ func _sit(p: Dictionary) -> void:
 	p.figure.rotation = Vector3(0, atan2(-dir.x, -dir.y), 0)
 	p.figure.position = Vector3(seat[0].x, CABIN_FLOOR_Y + family.cabin.SEAT_H - PlayerFigure.HIP_Y * s, seat[0].y)
 	p.solid.position = Vector3(seat[0].x, CABIN_FLOOR_Y, seat[0].y)
-	p.shape.disabled = false
+	_make_solid(p)
 
 # 席を立つ(席のそばの床に立つ)
 func _get_up(p: Dictionary) -> void:
@@ -727,6 +730,13 @@ func _go_inner(p: Dictionary, target, purpose: String) -> void:
 	if target == null:
 		_stand(p)
 		p.wait = _rng.randf_range(STAND_SECONDS[0], STAND_SECONDS[1])
+		return
+	# もう行き先にいれば歩き直さない(夜ストーブの前にいる配偶者を料理に誘うと、部屋の真ん中まで歩いて戻ってきて、
+	# ストーブとのあいだに立っていたプレイヤーを挟んでいた。2026-11-30 とむ)
+	if p.get("indoor", false) and p.pos.distance_to(target) <= AT_SPOT:
+		p.route = []
+		p.purpose = purpose
+		_reached(p)
 		return
 	var points := []
 	if not p.get("indoor", false):
@@ -807,7 +817,22 @@ func _stand(p: Dictionary) -> void:
 	p.state = "stand"
 	p.figure.moving = false
 	p.solid.position = Vector3(p.pos.x, _floor_at(p.pos), p.pos.y)
-	p.shape.disabled = false
+	_make_solid(p)
+
+# 当たり判定を入れる。プレイヤーと重なっていれば、離れるまで待つ(重なったまま入れると、プレイヤーが中に閉じ込められて動けなくなる)
+func _make_solid(p: Dictionary) -> void:
+	p.solid_wait = overlaps_player(p)
+	p.shape.disabled = p.solid_wait
+
+# 立っている・座っている場所がプレイヤーと重なっているか
+func overlaps_player(p: Dictionary) -> bool:
+	return _player.ground_pos().distance_to(p.pos) < BODY_RADIUS * float(p.get("scale", 1.0)) + PLAYER_RADIUS
+
+# 重なっていて待っていた当たり判定を、プレイヤーが離れたら入れる
+func _update_solid(p: Dictionary) -> void:
+	if p.get("solid_wait", false) and (p.state == "stand" or p.state == "sit") and not overlaps_player(p):
+		p.solid_wait = false
+		p.shape.disabled = false
 
 # 足元の高さ(小屋の中は床の高さ)
 func _floor_at(pos: Vector2) -> float:
