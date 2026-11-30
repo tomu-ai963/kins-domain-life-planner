@@ -55,9 +55,11 @@ func _process(_delta: float) -> bool:
 		10:
 			_test_3d_cabin_collision()  # 当たり判定が物理サーバーに入るのを待ってから
 			_prepare_visitor_collision()
+			_prepare_animal_collision()
 			_wait_until = Time.get_ticks_msec() + 200
 		11:
 			_test_visitor_collision()
+			_test_animal_collision()
 			_test_hive_collision()
 			_test_feeder_collision()
 			_test_chop_collision()
@@ -806,6 +808,29 @@ func _test_cabin_inside() -> void:
 	_check(player.get_node("Body").position.y == 0.0, "体が地面の高さに戻る")
 
 # 訪問者を開けた場所で待たせる(当たり判定が物理サーバーに入るのを、次の段階まで待つ)
+# たぬきを決まった場所に立たせる(当たり判定が物理サーバーに入るのを待って、次のフレームで確かめる)
+const TANUKI_AT := Vector2(-40, -20)
+func _prepare_animal_collision() -> void:
+	var view = main.get_node("Wildlife")
+	view._timer = -1000.0  # 確かめ終わるまで、数を見直して消さないように
+	view._spawn("tanuki")
+	var a: Dictionary = view._animals.back()
+	a.pos = TANUKI_AT
+	a.home = TANUKI_AT
+	a.mode = "idle"
+	a.wait = 9999.0
+	view._place_body(a)
+
+func _test_animal_collision() -> void:
+	print("生き物の当たり判定")
+	var view = main.get_node("Wildlife")
+	var player: CharacterBody3D = main.get_node("Player")
+	var south := Transform3D(Basis.IDENTITY, Vector3(TANUKI_AT.x, 0, TANUKI_AT.y + 1.5))
+	_check(player.test_move(south, Vector3(0, 0, -1.5)), "たぬきに追いついても、すり抜けない")
+	_check(not player.test_move(south, Vector3(1.2, 0, 0)), "たぬきの横は歩ける")
+	view._remove_one("tanuki")
+	view._timer = 0.0
+
 func _prepare_visitor_collision() -> void:
 	var w = main.world
 	var view: Node3D = main.get_node("Visitor")
@@ -2720,6 +2745,16 @@ func _test_wildlife_view() -> void:
 	view._walk(hare, 0.05, hare.pos + Vector2(1, 0))
 	view._walk(hare, 0.1, hare.pos + Vector2(1, 0))
 	_check(hare.mode == "flee" and hare.node.position.y > 0.0, "ノウサギは跳ねて逃げる")
+	# 当たり判定(2026-11-30 とむ: たぬきに追いつくとすり抜ける)。地面を歩く生き物だけ、足元に付く
+	_check(hare.has("body") and hare.body.is_inside_tree() and not hedgehog.get("body") == null, "ノウサギとハリネズミには当たり判定がある")
+	_check(hare.body.position.is_equal_approx(Vector3(hare.pos.x, 0, hare.pos.y)), "当たり判定は足元についていく")
+	var keep_player: Vector3 = player.global_position
+	player.global_position = Vector3(hare.pos.x + 0.1, 0, hare.pos.y)
+	view._place_body(hare)
+	_check(hare.shape.disabled, "プレイヤーと重なっているあいだは当たり判定を入れない")
+	player.global_position = keep_player
+	view._place_body(hare)
+	_check(not hare.shape.disabled, "離れると入る")
 	w.clock.fixed_now = NOON
 
 	# 渡り鳥の日は群れで、足元の近くに降りる
@@ -2733,6 +2768,40 @@ func _test_wildlife_view() -> void:
 	f.today_event = "birch_seed"
 	view.sync_animals()
 	_check(view.count("migrant") == 0, "次の日にはいない")
+	_check(view._animals.filter(func(a): return a.id == "sparrow").all(func(a): return not a.has("body")), "小鳥には当たり判定がない(飛んで逃げる)")
+	_check(view.MOVES.tanuki.flee == 2.5 and view.MOVES.tanuki.speed == 0.7, "たぬきの足の速さは今のまま")
+
+	# 逃げるイノシシは小屋をすり抜けない(2026-11-30 とむ)。小屋の西にいて、西から近づくと東(小屋のほう)へ逃げようとする
+	var c = w.cabin
+	var keep_site = c.site
+	var keep_stage: int = c.stage
+	c.site = Vector2(10, 10)
+	c.stage = c.STAGES.size()
+	view._spawn("boar")
+	var boar: Dictionary = view._animals.filter(func(a): return a.id == "boar").back()
+	boar.pos = Vector2(5.5, 10)
+	boar.home = boar.pos
+	boar.mode = "idle"
+	var chaser := Vector2(3.5, 10)
+	_check(not wl.path_free(boar.pos, boar.pos + Vector2(12, 0)), "前提: まっすぐ東へ逃げると小屋を通る")
+	var through := false
+	for _i in range(600):
+		view._walk(boar, 0.05, chaser)
+		through = through or c.footprints().any(func(r): return r.has_point(boar.pos))
+	_check(not through, "逃げるイノシシは小屋の中を通らない")
+	_check(boar.pos.distance_to(Vector2(5.5, 10)) > 2.0, "それでも逃げてはいる(%.1fm)" % boar.pos.distance_to(Vector2(5.5, 10)))
+	# 歩きだしたあとに小屋の場所が決まっても、小屋に入る手前で止まる
+	boar.pos = Vector2(5.5, 10)
+	boar.mode = "walk"
+	boar.target = Vector2(14.5, 10)
+	var entered := false
+	for _i in range(200):
+		view._walk(boar, 0.05, Vector2(500, 500))
+		entered = entered or c.footprints().any(func(r): return r.has_point(boar.pos))
+	_check(not entered and boar.pos.x < 7.0, "歩いている先に小屋があれば手前で止まる(x %.1f)" % boar.pos.x)
+	view._remove_one("boar")
+	c.site = keep_site
+	c.stage = keep_stage
 
 	# はじめて来たら知らせる。ほかの知らせは消さない
 	wl.seen.clear()

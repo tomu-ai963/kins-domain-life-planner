@@ -21,6 +21,7 @@ const DUSK_DARKNESS := 0.2  # 暗さがこれ以上ならノウサギが出る(�
 const NIGHT_DARKNESS := 0.9 # 暗さがこれ以上ならハリネズミが出る
 const EDGE_MARGIN := 0.5  # 土地の端からこの幅には行かない
 const CABIN_MARGIN := 0.4 # 小屋の周りでこの幅には行かない
+const PATH_STEP := 0.25   # 歩く道が空いているか確かめる間隔(m)
 
 const ALL_YEAR := ["spring", "summer", "autumn", "winter"]
 const WARM := ["spring", "summer", "autumn"]
@@ -220,6 +221,21 @@ func is_free(pos: Vector2) -> bool:
 	if feeders != null and feeders.covers(pos):
 		return false
 	return land.pond == null or pos.distance_to(land.pond) > land.POND_RADIUS
+
+# from から to までまっすぐ歩いて、途中で小屋・巣箱・餌台・池・土地の外を通らないか(PATH_STEP ごとに確かめる)。
+# 逃げるイノシシが小屋をすり抜けていた(2026-11-30 とむ)。
+# from が行けない場所の中なら(小屋が建つ前からいたなど)、出ていけるよう、行き先だけを見る
+func path_free(from: Vector2, to: Vector2) -> bool:
+	if not is_free(to):
+		return false
+	if not is_free(from):
+		return true
+	var length := from.distance_to(to)
+	var steps := ceili(length / PATH_STEP)
+	for i in range(1, steps):
+		if not is_free(from.lerp(to, float(i) / steps)):
+			return false
+	return true
 
 # その生き物の住みか。木のそば・畑・区画など。near は足元(渡り鳥は足元の近くに降りる)
 func home_for(id: String, rng: RandomNumberGenerator, near: Vector2) -> Vector2:

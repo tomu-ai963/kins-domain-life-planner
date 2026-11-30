@@ -58,6 +58,12 @@ const FOLD_ANGLE := 1.4       # 鳥が羽を背中へたたむ角度(rad)
 const DISPLAY_SCALE := {"sparrow": 1.5,"squirrel": 1.8, "butterfly": 2.2, "bee": 2.4, "hare": 1.5, "hedgehog": 1.7, "migrant": 1.0, "tit": 1.0, "bullfinch": 1.1, "starling": 1.5, "woodpecker": 1.5,
 	"ezo_squirrel": 1.8, "snow_hare": 1.5, "kuina": 1.6, "tanuki": 1.5, "fox": 1.4, "fruit_bat": 1.6, "yamagara": 1.05, "mejiro": 1.0, "kogera": 1.25,
 	"crow": 1.4, "boar": 1.3, "ezo_deer": 1.25}
+# 地面を歩く生き物の当たり判定の半径(m。2026-11-30 とむ「たぬきは足が遅いから追いついた時にすり抜ける」)。
+# 見た目の大きさ(DISPLAY_SCALE を掛けたあと)に合わせる。鳥と虫は飛んで逃げるので付けない
+const BODY_RADIUS := {"tanuki": 0.35, "boar": 0.45, "fox": 0.3, "ezo_deer": 0.45, "hare": 0.25, "snow_hare": 0.25,
+	"squirrel": 0.18, "ezo_squirrel": 0.18, "hedgehog": 0.2, "kuina": 0.18}
+const BODY_HEIGHT := 0.8
+const PLAYER_RADIUS := 0.3    # プレイヤーの当たり判定の半径(Player3D.tscn)。重なっているあいだは生き物の当たり判定を入れない
 const PERCH_SLOTS := 3        # 台の上の持ち場の数(餌台 1 つに来る鳥の数)。鳥が重なって、かたまりに見えないように分ける
 const PERCH_R := 0.3          # 持ち場の、台の中心からの距離(m)
 const ON_TABLE_DIST := 0.5    # 住みかからこの距離までは台の上にいる
@@ -143,7 +149,40 @@ func _spawn(id: String) -> void:
 	var full: Vector3 = a.node.scale
 	a.node.scale = full * 0.01
 	a.node.create_tween().tween_property(a.node, "scale", full, FADE_SECONDS)
+	if BODY_RADIUS.has(id):
+		_add_body(a)
 	_animals.append(a)
+
+# 当たり判定(足元の円柱)。形の大きさを変える tween に掛からないよう、姿とは別の子にする
+func _add_body(a: Dictionary) -> void:
+	var body := StaticBody3D.new()
+	body.name = "AnimalBody_" + a.id
+	var shape := CollisionShape3D.new()
+	var cyl := CylinderShape3D.new()
+	cyl.radius = float(BODY_RADIUS[a.id])
+	cyl.height = BODY_HEIGHT
+	shape.shape = cyl
+	shape.position = Vector3(0, BODY_HEIGHT * 0.5, 0)
+	body.add_child(shape)
+	add_child(body)
+	a.body = body
+	a.shape = shape
+	_place_body(a)
+
+# 当たり判定を姿の足元へ動かす。プレイヤーと重なっているあいだは入れない(中に閉じ込めないように)
+func _place_body(a: Dictionary) -> void:
+	if not a.has("body"):
+		return
+	a.body.position = Vector3(a.pos.x, 0.0, a.pos.y)
+	a.shape.disabled = overlaps_player(a)
+
+# その生き物がプレイヤーと重なっているか(当たり判定のある生き物だけ)
+func overlaps_player(a: Dictionary) -> bool:
+	return BODY_RADIUS.has(a.id) and a.pos.distance_to(_player.ground_pos()) < float(BODY_RADIUS[a.id]) + PLAYER_RADIUS
+
+# 当たり判定のある生き物の [{id, pos, body}](テスト用)
+func bodies() -> Array:
+	return _animals.filter(func(a): return a.has("body"))
 
 func _perches(id: String) -> bool:
 	return MOVES.has(id) and MOVES[id].has("perch")
@@ -164,17 +203,20 @@ func _flock_home(id: String, near: Vector2) -> Vector2:
 				return a.home
 	return wildlife.home_for(id, _rng, near)
 
-func _free_spot(center: Vector2, radius: float) -> Vector2:
+# center のまわり radius 以内の空いた場所。from を渡すと、from からまっすぐ歩いて小屋などを通らない場所だけ
+func _free_spot(center: Vector2, radius: float, from = null) -> Vector2:
 	for _i in range(8):
 		var p := center + Vector2.from_angle(_rng.randf_range(0.0, TAU)) * _rng.randf_range(0.0, radius)
-		if wildlife.is_free(p):
+		if wildlife.is_free(p) and (from == null or wildlife.path_free(from, p)):
 			return p
-	return center
+	return center if from == null else from
 
 func _remove_one(id: String) -> void:
 	for i in range(_animals.size() - 1, -1, -1):
 		if _animals[i].id == id:
 			var node: Node3D = _animals[i].node
+			if _animals[i].has("body"):
+				_animals[i].body.queue_free()  # 消えはじめたら、もう当たらない
 			_animals.remove_at(i)
 			var tw := node.create_tween()
 			tw.tween_property(node, "scale", Vector3.ONE * 0.01, FADE_SECONDS)
@@ -228,7 +270,7 @@ func _walk(a: Dictionary, delta: float, player_pos: Vector2) -> void:
 			a.wait -= delta
 			if a.wait <= 0.0:
 				a.from = a.pos
-				a.target = _home_spot(a.home, a.slot, a.id) if m.has("perch") else _free_spot(a.home, float(m.roam))
+				a.target = _home_spot(a.home, a.slot, a.id) if m.has("perch") else _free_spot(a.home, float(m.roam), a.pos)
 				a.mode = "walk"
 		"walk":
 			var away: bool = m.has("back") and a.pos.distance_to(a.home) > SETTLE_DIST
@@ -247,14 +289,15 @@ func _start_flee(a: Dictionary, player_pos: Vector2) -> void:
 	a.mode = "flee"
 
 # プレイヤーから離れる向きの逃げ先。土地の端や池でふさがっていれば、向きを振って短くする。
-# どこもだめなら住みかのまわり
+# 地面を走る生き物は、途中に小屋などがある向きも選ばない(飛ぶ鳥は上を越える)。どこもだめなら住みかのまわり
 func _flee_goal(from: Vector2, away: Vector2, run: float, a: Dictionary) -> Vector2:
+	var flies: bool = a.moves.wings
 	for length in [run, run * 0.6, run * 0.35]:
 		for angle in FLEE_ANGLES:
 			var goal: Vector2 = from + away.rotated(angle) * length
-			if wildlife.is_free(goal):
+			if wildlife.is_free(goal) if flies else wildlife.path_free(from, goal):
 				return goal
-	return _free_spot(a.home, float(a.moves.roam))
+	return _free_spot(a.home, float(a.moves.roam), null if flies else from)
 
 func _step_toward(a: Dictionary, speed: float, delta: float) -> void:
 	var to: Vector2 = a.target - a.pos
@@ -265,7 +308,15 @@ func _step_toward(a: Dictionary, speed: float, delta: float) -> void:
 		a.wait = _rng.randf_range(FLEE_REST_MIN, FLEE_REST_MAX) if a.mode == "flee" else _rng.randf_range(1.0, 4.0)
 		a.mode = "idle"
 		return
-	a.pos += to.normalized() * step
+	var next: Vector2 = a.pos + to.normalized() * step
+	if not a.moves.wings and wildlife.is_free(a.pos) and not wildlife.is_free(next):
+		# 地面を歩く生き物は、途中で小屋などに入りそうなら、そこで止まる(歩きだしたあとに小屋が建ったときなど)。
+		# 鳥は餌台の上へ戻るので、ここでは止めない
+		a.target = a.pos
+		a.wait = _rng.randf_range(1.0, 4.0)
+		a.mode = "idle"
+		return
+	a.pos = next
 	a.node.rotation.y = lerp_angle(a.node.rotation.y, atan2(-to.x, -to.y), minf(1.0, 10.0 * delta))
 
 # 位置と高さを置く。動いているあいだは跳ねる。鳥は逃げるとき弧を描いて飛ぶ
@@ -292,6 +343,7 @@ func _place(a: Dictionary, delta: float) -> void:
 			a.t += delta
 			y += absf(sin(a.t * float(m.hop_rate))) * float(m.hop)
 	a.node.position = Vector3(a.pos.x, y, a.pos.y)
+	_place_body(a)
 
 # 羽を動かす。時間(a.t)は呼ぶ側が進める
 func _flap(a: Dictionary, rate: float, amount: float) -> void:
