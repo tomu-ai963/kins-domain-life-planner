@@ -36,6 +36,7 @@ const Profile = preload("res://logic/Profile.gd")
 const Memorials = preload("res://logic/Memorials.gd")
 const Shiitake = preload("res://logic/Shiitake.gd")
 const Friends = preload("res://logic/Friends.gd")
+const Compost = preload("res://logic/Compost.gd")
 
 const SAVE_PATH := "user://kins_domain_save.json"
 # セーブの版(2026-11-11 から書く。レビュー S4)。セーブの形を変える変更(名前・単位を変える、意味を変える)をしたら 1 上げ、
@@ -81,6 +82,7 @@ var profile := Profile.new()     # 自分の名前と性別(2026-11-16。いち�
 var memorials := Memorials.new() # 記念樹と歳時記(2026-11-23)
 var shiitake := Shiitake.new()   # 原木シイタケ(2026-11-26)
 var friends := Friends.new()     # 生き物と仲良くなったときの良いこと(2026-12-03)
+var compost := Compost.new()     # 堆肥場(抜いた草を堆肥にする。2026-12-03)
 var last_pumped := [0, 0]        # 直前にポンプでまとめて水をやった [区画の数, 木の数](文言用・保存しない)
 var is_new_game := false         # 読み込むセーブがなかった(新しく始めた)。県を選んだときに、その土地のはじめの種を配る
 var sound_level := 3             # 音量の段階(0 = 消す、3 = いちばん大きい)。見た目の設定で、ルールには使わない
@@ -230,6 +232,11 @@ func _init() -> void:
 	friends.feeders = feeders
 	friends.spot_ok = wild_tree_ok
 	friends.dirty.connect(save_game)
+	compost.forest = forest
+	compost.garden = garden
+	compost.cabin = cabin
+	compost.is_blocked = bees.is_blocked  # 巣箱と同じ決まり(区画・小屋・池・木・巣箱・餌台・井戸・石臼のそばと土地の端には置けない)
+	compost.dirty.connect(save_game)
 
 # 区画(中心 c)を田んぼにできるか: 川か、掘り終えた池から水が引ける範囲(ポンプで水が届く 20m)
 func _paddy_ok(c: Vector2) -> bool:
@@ -240,6 +247,8 @@ func _paddy_ok(c: Vector2) -> bool:
 # 巣箱・餌台・井戸を置く場所に、ほかの物(餌台・井戸・石臼・家族のテント)がかかるか(Bees.is_blocked から呼ぶ)
 func _taken_nearby(pos: Vector2, radius: float) -> bool:
 	if shiitake.covers(pos, radius):  # シイタケのほだ木(2026-11-26)
+		return true
+	if compost.covers(pos, radius):  # 堆肥場(2026-12-03)
 		return true
 	return feeders.covers(pos, radius) or well.covers(pos, radius) or mill.covers(pos, radius) or family.covers(pos, radius)
 
@@ -260,6 +269,8 @@ func tree_spot_problem(pos: Vector2, with_hodagi := true) -> String:
 		return "well"
 	if mill.covers(pos, r):
 		return "mill"
+	if compost.covers(pos, r):
+		return "compost"
 	if family.covers(pos, r):
 		return "tent"
 	if cabin.in_yard(pos):
@@ -301,6 +312,8 @@ func rect_problem(rect: Rect2) -> String:
 		return "well"
 	if mill.is_placed() and r.grow(mill.RADIUS).has_point(mill.site):
 		return "mill"
+	if compost.is_placed() and r.grow(compost.RADIUS).has_point(compost.site):
+		return "compost"
 	if shiitake.logs.any(func(l): return r.has_point(l.pos)):
 		return "hodagi"
 	return ""
@@ -349,6 +362,8 @@ func toggle_plot(pos: Vector2) -> String:
 		return "well"
 	if land.plot_at(pos) == null and mill.blocks_plot(land.plot_center(pos), land.PLOT_SIZE * 0.5):
 		return "mill"
+	if land.plot_at(pos) == null and compost.blocks_plot(land.plot_center(pos), land.PLOT_SIZE * 0.5):
+		return "compost"
 	if land.plot_at(pos) == null and family.blocks_plot(land.plot_center(pos), land.PLOT_SIZE * 0.5):
 		return "tent"
 	if land.plot_at(pos) == null and shiitake.blocks_plot(land.plot_center(pos), land.PLOT_SIZE * 0.5):
@@ -377,6 +392,8 @@ func pond_action(pos: Vector2) -> String:
 		return "well"
 	if mill.covers(pos, land.POND_RADIUS + bees.CLEARANCE):
 		return "mill"
+	if compost.covers(pos, land.POND_RADIUS + bees.CLEARANCE):
+		return "compost"
 	if family.covers(pos, land.POND_RADIUS + bees.CLEARANCE):
 		return "tent"
 	if shiitake.covers(pos, land.POND_RADIUS + bees.CLEARANCE):
@@ -503,6 +520,10 @@ func split_wood() -> String:
 func mill_action(pos: Vector2, front: Vector2, prefer := "") -> String:
 	return mill.act(pos, front, prefer)
 
+# -: 堆肥場を置く / 抜いた草を積んで、できた堆肥を取り出す。結果は Compost.act
+func compost_action(pos: Vector2, front: Vector2) -> String:
+	return compost.act(pos, front)
+
 # L(餌台のそば): 餌を置く。置けたら、その餌台で今日はじめてなら仲良し度が上がる。結果は Feeders.act
 func feeder_action(pos: Vector2, front = null, prefer := "") -> String:
 	var result: String = feeders.act(pos, front, prefer)
@@ -608,6 +629,7 @@ func save_game() -> void:
 	data["memorials"] = memorials.to_save()
 	data["shiitake"] = shiitake.to_save()
 	data["friends"] = friends.to_save()
+	data["compost"] = compost.to_save()
 	var ok := _write_save(JSON.stringify(data))
 	if not ok and not _save_failing:
 		save_failed.emit("保存できなかった(%s)。空き容量やフォルダの書き込みを確かめてほしい。直るまで、閉じると今日の分が残らないかもしれない" % ProjectSettings.globalize_path(save_path).get_base_dir())
@@ -760,6 +782,7 @@ func load_game() -> void:
 	family.from_save(SaveRead.dict(data.get("family")))  # 家族の記録がないセーブ(2026-11-16 より前)は、開いたときに一度だけ選ぶ
 	family.ensure_tent()
 	memorials.from_save(SaveRead.dict(data.get("memorials")), family.dined_day >= 0)  # 記念樹の記録がないセーブ(2026-11-23 より前)は、記念樹なしから
+	compost.from_save(SaveRead.dict(data.get("compost")))  # 堆肥場の記録がないセーブ(2026-12-03 より前)は、堆肥場なしから
 	friends.from_save(SaveRead.dict(data.get("friends")))  # 記録がないセーブ(2026-12-03 より前)は、埋めた実も贈り物もなしから
 	shiitake.from_save(SaveRead.dict(data.get("shiitake")))  # 原木シイタケの記録がないセーブ(2026-11-26 より前)は、ほだ木なしから
 

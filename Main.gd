@@ -19,7 +19,9 @@ const MarketPanel = preload("res://view/main/MarketPanel.gd")
 const TreeMemorials = preload("res://view/main/TreeMemorials.gd")
 const ShiitakeWork = preload("res://view/main/ShiitakeWork.gd")
 const FriendsWork = preload("res://view/main/FriendsWork.gd")
+const CompostWork = preload("res://view/main/CompostWork.gd")
 const GiftsView = preload("res://view/3d/GiftsView3D.gd")
+const CompostView = preload("res://view/3d/CompostView3D.gd")
 const REACH := 2.0    # 足元 2m 以内
 const PICKUP_RADIUS := 1.2  # 落ちている種は、これだけ近づくと拾う
 const FELL_CONFIRM_SECONDS := 4.0  # 根付いた木は、この時間内にもう一度 Z を押すと伐れる
@@ -65,6 +67,7 @@ var market_panel := MarketPanel.new(self)
 var tree_memorials := TreeMemorials.new(self)
 var shiitake_work := ShiitakeWork.new(self)  # 原木シイタケ(2026-11-26)
 var friends_work := FriendsWork.new(self)    # 生き物と仲良くなったときの良いこと(2026-12-03)
+var compost_work := CompostWork.new(self)    # 堆肥場(抜いた草を堆肥にする。2026-12-03)
 
 func _ready() -> void:
 	# 本物のセーブのときだけ控えを取る(テストや確認用のセーブでは取らない)
@@ -220,6 +223,10 @@ func _setup_3d_only() -> void:
 	hodagi_view.name = "Hodagi"
 	add_child(hodagi_view)
 	hodagi_view.setup(world.shiitake)
+	var compost_view := CompostView.new()  # 堆肥場(2026-12-03)
+	compost_view.name = "Compost"
+	add_child(compost_view)
+	compost_view.setup(world.compost)
 	$Cabin.set_kitchen(world.kitchen)
 	$Wildlife.setup(world.wildlife, $Player)
 	$Wildlife.is_tame = world.friends.is_tame  # 仲良しなら近づいても逃げない(2026-12-03)
@@ -614,6 +621,10 @@ func wild_tree_line() -> String:
 	return friends_work.wild_tree_line()
 
 # 左上に出す、ほだ木のそば・原木を置ける日陰の 1 行(中身は shiitake_work)
+# 左上に出す、堆肥場のそばの 1 行(中身は compost_work)
+func compost_line() -> String:
+	return compost_work.line()
+
 func shiitake_line() -> String:
 	return shiitake_work.line()
 
@@ -679,7 +690,7 @@ func _talk() -> void:
 # HUD に出す、話せる人の 1 行: 訪問者と話せる距離ならその人、家族のそばなら家族、遠くに訪問者が来ていればその案内
 # 体のそばに出す、今ここでできること 1 つ(レビュー G6)。[キー(KEY_E など), 言葉]。なければ []
 # 左上の文字の行(people_line・furniture_line・plot_line など)と同じ判断で、上ほど優先する:
-# 話す → 家具 → 市場 → 足元の区画 → 果樹 → 石臼 → 水場 → 餌台 → ほだ木 → ムクドリの巣箱 → 蜂の巣箱 → 剪定
+# 話す → 家具 → 市場 → 足元の区画 → 果樹 → 石臼 → 堆肥場 → 水場 → 餌台 → ほだ木 → ムクドリの巣箱 → 蜂の巣箱 → 剪定
 func near_action() -> Array:
 	var pos := player_pos()
 	if people_line().ends_with("(C で話す)"):
@@ -713,6 +724,9 @@ func near_action() -> Array:
 		return [KEY_E, "収穫"]
 	if world.mill.is_near(pos) and world.mill.total_grain() > 0:
 		return [KEY_O, "挽く"]
+	var heap: Array = compost_work.near_action()
+	if not heap.is_empty():
+		return heap
 	var beside := pond_beside_line()
 	if beside.contains("Q でジョウロに汲む"):
 		return [KEY_Q, "汲む"]
@@ -1242,6 +1256,11 @@ func plot_line() -> String:
 		water += "・わら"
 	elif g.straw > 0:
 		water += "・E でわらを敷く"
+	var e_free: bool = not g.has_weeds(c) and (c.get("mulched", false) or g.straw <= 0)
+	if c.get("composted", false):
+		water += "・堆肥"
+	elif g.compost > 0 and e_free:
+		water += "・E で堆肥を入れる"
 	if int(c.get("bites", 0)) > 0:
 		water += "・かじられた"
 	return "足元の区画: %s あと%d日(%s)" % [crop_name, g.days_left(c), water]
@@ -1587,6 +1606,8 @@ func _harvest() -> void:
 			spoiled += "かじられていた。"
 		if g.last_straw > 0:
 			spoiled += "わら +%d束。" % g.last_straw
+		if g.last_compost_extra > 0:
+			spoiled += "堆肥で +%dkg。" % g.last_compost_extra
 		if g.last_meal_extra > 0:
 			spoiled += "漬物で +%dkg。" % g.last_meal_extra
 		var text := "%sを%dkg収穫した(%s市場で1kg %d₽で売れる)" % [g.CROPS[kind].name, g.last_harvest_kg, spoiled, world.market.SELL_PRICES[kind]]
@@ -1600,7 +1621,8 @@ func _harvest() -> void:
 		_act("pull", c.pos)
 		var lost := "。ここまでで収量 -%d%%" % roundi(g.weed_loss(c) * 100.0) if g.weed_loss(c) > 0.0 else ""
 		var tip := "" if g.straw > 0 else "。わらを敷くと生えない(穀物の収穫か市場で)"
-		$HUD.show_message("%sの区画の雑草を抜いた%s。%d日たつとまた生える%s" % [g.CROPS[c.kind].name, lost, g.WEED_FREE_DAYS, tip], 5.0)
+		var grass := "。抜いた草 %dかご(%s)" % [g.grass, "堆肥場で - を押すと積める" if world.compost.is_placed() else "- で丸太 %d本の堆肥場を作ると、堆肥にできる" % world.compost.LOG_COST]
+		$HUD.show_message("%sの区画の雑草を抜いた%s。%d日たつとまた生える%s%s" % [g.CROPS[c.kind].name, lost, g.WEED_FREE_DAYS, tip, grass], 5.0)
 		return
 	# そばのほだ木のシイタケ(2026-11-26。区画の上は野菜が先)
 	if c.is_empty() and shiitake_work.try_harvest(pos):
@@ -1612,6 +1634,11 @@ func _harvest() -> void:
 		if g.mulch_at(pos) == "mulched":
 			_act("plant", c.pos)
 			$HUD.show_message("%sの区画にわらを敷いた(残り %d束)。収穫まで雑草が生えない" % [g.CROPS[c.kind].name, g.straw])
+			return
+		# わらの次は堆肥(2026-12-03)
+		if g.compost_at(pos) == "composted":
+			_act("plant", c.pos)
+			$HUD.show_message("%sの区画に堆肥を入れた(残り %dかご)。収穫が %d%% 増える" % [g.CROPS[c.kind].name, g.compost, roundi((g.COMPOST_YIELD - 1.0) * 100.0)])
 			return
 		$HUD.show_message("%sはまだ育っている(あと%d日)" % [g.CROPS[c.kind].name, g.days_left(c)])
 		return
@@ -1779,7 +1806,7 @@ func tools_owned_text() -> String:
 		if t.has(m):
 			names.append(MACHINE_NAMES[m])
 	var straw := "  わら %d束" % world.garden.straw if world.garden.straw > 0 else ""
-	return "・".join(names) + "  ガソリン %s(%sまで)" % [gas_text(t.gas), gas_text(t.MAX_GAS)] + straw + shiitake_work.stock_text()
+	return "・".join(names) + "  ガソリン %s(%sまで)" % [gas_text(t.gas), gas_text(t.MAX_GAS)] + straw + compost_work.stock_text() + shiitake_work.stock_text()
 
 # 足元の野菜を抜く。なければ 2m 以内の木を伐る(育った木は丸太になる。種は戻らない。
 # 達成済みのクエストは戻らない)。木もなければ、作業を始める前の小屋・池の場所を取り消す
@@ -1906,6 +1933,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_well_action()
 		KEY_O:
 			_mill_action()
+		KEY_MINUS:
+			compost_work.act()  # 堆肥場を置く / 抜いた草を積む・堆肥を取り出す(2026-12-03)
 		KEY_0:
 			shiitake_work.place()  # 林の日陰に原木を置く(2026-11-26)
 		KEY_Y:

@@ -19,7 +19,7 @@ const PLACE_MESSAGES := {
 	"plot": "菜園の区画には置けない",
 	"pond": "池の近くには置けない",
 }
-const SPOT_NAMES := {"cabin": "小屋", "hive": "巣箱", "feeder": "餌台", "well": "井戸", "mill": "石臼", "tent": "テント", "yard": "小屋の東の庭"}
+const SPOT_NAMES := {"cabin": "小屋", "hive": "巣箱", "feeder": "餌台", "well": "井戸", "mill": "石臼", "compost": "堆肥場", "tent": "テント", "yard": "小屋の東の庭"}
 
 const CLEAR_CONFIRM_SECONDS := 4.0  # ほだ木のそばで 0 を押したら、この時間内にもう一度押すと片付く(木を伐るときと同じ)
 

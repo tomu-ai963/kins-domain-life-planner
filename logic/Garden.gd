@@ -27,6 +27,9 @@ const BITE_YIELD := 0.5
 const BITES_TO_LOSE := 3
 # 荒らされて空いた区画の跡(2026-12-03): 食べ尽くされた茎・掘り返された土が、この日数だけ残る。種をまくと消える
 const SCAR_DAYS := 3
+# 堆肥(2026-12-03。logic/Compost.gd): 雑草を抜くと抜いた草が GRASS_PER_WEEDING かごたまる。堆肥を入れた区画は収量が COMPOST_YIELD 倍
+const GRASS_PER_WEEDING := 1
+const COMPOST_YIELD := 1.25
 
 # seasons: まける季節(苗を植えられる季節) / grow_days: 毎日水をやったときの日数(現実の日数から縮めたもの)
 # yield_kg: 1 区画(9m²)の収量。現実の 1m² あたりの目安 × 9
@@ -86,6 +89,8 @@ var crops := []    # [{pos: Vector2(区画の中心), kind, sown_day: int, water
                    #   weeded_day: int(最後に草を抜いた日。はじめはまいた日), weed_days: int(抜く前に生えていた日数の合計), mulched: bool, bites: int}]
 var scars := []    # 荒らされて空いた区画の跡 [{pos: Vector2(区画の中心), day: int(荒らされた日), dug: bool(掘り返された), by: String(Wildlife の id)}]
 var straw := 0     # わら(束)
+var grass := 0     # 抜いた草(かご。堆肥場に積むと堆肥になる)
+var compost := 0   # 堆肥(かご。育っている区画に E で入れる)
 var seeds := {}    # 野菜ごとの種の数(1 つで 1 区画ぶん)
 var produce := {}  # 野菜ごとの収穫物(kg)。市場で売る
 var last_harvest_kg := 0  # 直前の収穫の量(文言用)
@@ -93,6 +98,7 @@ var last_harvest_spoiled := false  # 直前の収穫が傷んでいたか(文言
 var last_meal_extra := 0  # 直前の収穫のうち、食べたもので増えた量(文言用)
 var last_weed_loss := 0   # 直前の収穫で、雑草で減った割合(%。文言用)
 var last_bitten := false  # 直前の収穫が、かじられていたか(文言用)
+var last_compost_extra := 0  # 直前の収穫で、堆肥で増えた量(kg。文言用)
 var last_straw := 0       # 直前の収穫で取れたわら(束。文言用)
 var paddy_ok := Callable()  # (区画の中心: Vector2) -> bool。GameWorld が設定する(川か池から水が引けるか)
 var harvest_rate := Callable()  # () -> float。GameWorld が Kitchen.harvest_rate を設定する(台所は畑を持つので、互いに持つと解放されない)
@@ -148,7 +154,7 @@ func sow(pos: Vector2, kind: String, from_seedling := false) -> String:
 	crops.append({
 		"pos": c, "kind": kind, "sown_day": day_number(), "water_days": 0, "last_watered": "",
 		"head": SEEDLING_HEAD_START if from_seedling else 0.0,
-		"weeded_day": day_number(), "weed_days": 0, "mulched": false, "bites": 0,
+		"weeded_day": day_number(), "weed_days": 0, "mulched": false, "bites": 0, "composted": false,
 	})
 	scars = scars.filter(func(s): return s.pos != c)  # まき直すと、荒らされた跡は消える
 	# 雨の日は一日中降っている扱い。あとからまいた区画も水やり済みにする
@@ -254,6 +260,12 @@ func harvest_at(pos: Vector2) -> String:
 	if last_weed_loss > 0 or last_bitten:
 		var kg: float = last_harvest_kg * (1.0 - weed_loss(c)) * pow(BITE_YIELD, int(c.get("bites", 0)))
 		last_harvest_kg = maxi(1, ceili(kg - 0.001))
+	# 堆肥を入れた区画は増える(2026-12-03)
+	last_compost_extra = 0
+	if c.get("composted", false):
+		var before := last_harvest_kg
+		last_harvest_kg = ceili(last_harvest_kg * COMPOST_YIELD - 0.001)
+		last_compost_extra = last_harvest_kg - before
 	last_straw = STRAW_PER_GRAIN if CROPS[c.kind].get("grain", false) else 0
 	straw += last_straw
 	var before_meal := last_harvest_kg
@@ -296,8 +308,25 @@ func weed_at(pos: Vector2) -> String:
 	if not has_weeds(c):
 		return "no_weeds"
 	_clear_weeds(c)
+	grass += GRASS_PER_WEEDING  # 抜いた草は堆肥場に積める(2026-12-03)
 	_commit()
 	return "weeded"
+
+# E(育っている区画): 堆肥を 1 かご入れる(1 区画に 1 回。収穫まで効く)。結果: composted / none / already / no_compost / ripe
+func compost_at(pos: Vector2) -> String:
+	var c := crop_at(pos)
+	if c.is_empty():
+		return "none"
+	if is_ripe(c):
+		return "ripe"
+	if c.get("composted", false):
+		return "already"
+	if compost <= 0:
+		return "no_compost"
+	compost -= 1
+	c.composted = true
+	_commit()
+	return "composted"
 
 # E(育っている区画): わらを 1 束敷く。結果: mulched / none / already / no_straw
 func mulch_at(pos: Vector2) -> String:
@@ -522,17 +551,20 @@ func to_save() -> Dictionary:
 			"x": c.pos.x, "y": c.pos.y, "kind": c.kind, "sown_day": c.sown_day,
 			"water_days": c.water_days, "last_watered": c.last_watered, "head": c.get("head", 0.0),
 			"weeded_day": c.get("weeded_day", day_number()), "weed_days": c.get("weed_days", 0), "mulched": c.get("mulched", false), "bites": c.get("bites", 0),
+			"composted": c.get("composted", false),
 		})
 	var scar_list := []
 	for s in scars:
 		if _scar_fresh(s):  # 古い跡は保存しない
 			scar_list.append({"x": s.pos.x, "y": s.pos.y, "day": s.day, "dug": s.dug, "by": s.by})
-	return {"crops": list, "seeds": seeds, "produce": produce, "tilled_day": tilled_day, "tilled_count": tilled_count, "straw": straw, "scars": scar_list}
+	return {"crops": list, "seeds": seeds, "produce": produce, "tilled_day": tilled_day, "tilled_count": tilled_count, "straw": straw, "scars": scar_list, "grass": grass, "compost": compost}
 
 func from_save(d: Dictionary) -> void:
 	tilled_day = SaveRead.text(d, "tilled_day")
 	tilled_count = SaveRead.count(d, "tilled_count")
 	straw = SaveRead.count(d, "straw")
+	grass = SaveRead.count(d, "grass")      # 抜いた草と堆肥の記録がないセーブ(2026-12-03 より前)は 0 から
+	compost = SaveRead.count(d, "compost")
 	seeds = _zero_counts()
 	produce = _zero_counts()
 	var saved_seeds := SaveRead.dict(d.get("seeds"))
@@ -559,6 +591,7 @@ func from_save(d: Dictionary) -> void:
 			"weed_days": SaveRead.count(c, "weed_days"),
 			"mulched": c.get("mulched", false) == true,
 			"bites": mini(BITES_TO_LOSE - 1, SaveRead.count(c, "bites")),
+			"composted": c.get("composted", false) == true,  # 堆肥の記録がない区画(2026-12-03 より前)は入れていない
 		})
 	# 荒らされた跡の記録がないセーブ(2026-12-03 より前)は、跡なしから。読めない跡は 1 つずつ飛ばす
 	scars.clear()

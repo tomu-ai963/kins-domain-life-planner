@@ -51,6 +51,7 @@ func _process(_delta: float) -> bool:
 			_test_nest_box_view()
 			_test_shiitake_view()
 			_test_friends_view()
+			_test_compost_view()
 			_test_snow_view()
 			_test_winter_sights()
 		10:
@@ -1607,6 +1608,92 @@ func _test_friends_view() -> void:
 	fr.gifts = []
 	fr.changed.emit()
 	_check(view.get_child_count() == 0 and main.wild_tree_line() == "", "片付けると何も出ない")
+
+const COMPOST_AT := Vector2(-40, 38)   # 堆肥場のテストの場所(ほかのテストの物から離れた場所)
+
+# 堆肥場: - で作る・草を積む・堆肥を取り出す・左上の行・体のそばの札・見た目と当たり判定・区画に入れる
+func _test_compost_view() -> void:
+	print("堆肥場")
+	var w = main.world
+	var hud = main.get_node("HUD")
+	var player: CharacterBody3D = main.get_node("Player")
+	var view = main.get_node("Compost")
+	var k = w.compost
+	var g = w.garden
+	var keep := [int(w.cabin.materials.log), g.grass, g.compost, w.visitors.visit]
+	w.visitors.visit = {}
+	_check(view.get_child_count() == 0 and main.compost_line() == "", "はじめは堆肥場がない")
+	player.global_position = Vector3(COMPOST_AT.x, 0, COMPOST_AT.y)
+	w.cabin.materials.log = 5
+	main.compost_work.act()
+	_check(k.is_placed() and k.site.distance_to(COMPOST_AT) > 1.0 and int(w.cabin.materials.log) == 3, "- で体の前に作る(丸太 2 本)")
+	_check(hud._message.begins_with("丸太 2本で堆肥場を作った"), "作った知らせ: " + hud._message)
+	var spot: Node3D = view.get_node("CompostHeap")
+	_check(spot != null and absf(spot.position.x - k.site.x) < 0.01 and absf(spot.position.z - k.site.y) < 0.01, "置いた場所に囲いが出る")
+	_check(spot.get_child_count() == 9 and spot.has_node("CompostBody"), "丸太 8 本の囲いと当たり判定(山はまだない)")
+	_check(main.compost_line() == "堆肥場: 空(雑草を E で抜くと草がたまる)", "空の堆肥場の行: " + main.compost_line())
+	_check(main.near_action().is_empty() or main.near_action()[0] != KEY_MINUS, "積むものがなければ札は出さない")
+	g.grass = 4
+	_check(main.compost_line() == "堆肥場: 抜いた草 4かご(- で積む)", "抜いた草を持っていると出る: " + main.compost_line())
+	_check(main.near_action() == [KEY_MINUS, "草を積む"] and hud.action_text() == "- 草を積む", "体のそばの札は「- 草を積む」: " + hud.action_text())
+	hud.touch_mode = true
+	_check(hud._shown(hud._here_line()) == "堆肥場: 抜いた草 4かご(メニューの「堆肥場」で積む)", "タッチでは - がボタンの名前になる: " + hud._shown(hud._here_line()))
+	_check(hud.action_text() == "草を積む", "タッチの札は言葉だけ")
+	hud.touch_mode = false
+	main.compost_work.act()
+	_check(g.grass == 0 and k.heap_grass() == 4 and hud._message == "抜いた草を 4かご積んだ(7日で堆肥になる)", "草を積む: " + hud._message)
+	_check(spot.get_parent() == null or not is_instance_valid(spot) or view.get_node("CompostHeap").has_node("GrassMound"), "積んだ草の山が出る")
+	_check(main.compost_line() == "堆肥場: 積んだ草 4かご(あと7日で堆肥)", "積んだ草の行: " + main.compost_line())
+	main.compost_work.act()
+	_check(hud._message == "積んだ草が堆肥になるまで、あと7日(抜いた草は持っていない。雑草を E で抜くとたまる)", "積む草がないとき: " + hud._message)
+	# 7 日たったことにする
+	for b in k.batches:
+		b.day = int(b.day) - k.DAYS
+	view._process(2.0)
+	_check(view.get_node("CompostHeap").has_node("CompostMound") and not view.get_node("CompostHeap").has_node("GrassMound"), "日がたつと、黒い堆肥の山に変わる")
+	_check(main.compost_line() == "堆肥場: 堆肥 2かご できている(- で取り出す)" and main.near_action() == [KEY_MINUS, "堆肥"], "できた堆肥の行と札: " + main.compost_line())
+	main.compost_work.act()
+	_check(g.compost == 2 and hud._message == "堆肥を 2かご取り出した(持っている 2かご。育っている区画で E で入れると、収量が 25% 増える)", "取り出す: " + hud._message)
+	_check(main.tools_owned_text().ends_with("堆肥 2かご"), "持ち物に出る: " + main.tools_owned_text())
+	# 当たり判定: 囲いの中へは歩いて入れない
+	player.global_position = Vector3(k.site.x - 2.0, 0, k.site.y)
+	player.velocity = Vector3.ZERO
+	for i in range(60):
+		player.velocity = Vector3(3, 0, 0)
+		player.move_and_slide()
+	_check(player.global_position.x < k.site.x - k.RADIUS, "囲いは通り抜けられない(x=%.2f)" % player.global_position.x)
+	_check(w.tree_spot_problem(k.site) == "compost" and main.Msg.TREE_SPOT_MESSAGES.compost == "堆肥場の近くには植えられない", "堆肥場の上には植えられない")
+	# 区画に入れる(E)
+	var at: Vector2 = COMPOST_AT + Vector2(0, -6)
+	w.land.toggle_plot(at)
+	g.seeds.radish = int(g.seeds.get("radish", 0)) + 1
+	var sown: String = g.sow(at, "radish")
+	if sown != "sown":
+		g.seeds.carrot = int(g.seeds.get("carrot", 0)) + 1
+		g.seeds.spinach = int(g.seeds.get("spinach", 0)) + 1
+		sown = g.sow(at, "spinach")
+	var c: Dictionary = g.crop_at(at)
+	_check(not c.is_empty(), "区画にまいた(%s)" % sown)
+	if not c.is_empty():
+		var straw: int = g.straw
+		g.straw = 0
+		player.global_position = Vector3(at.x, 0, at.y)
+		_check(main.plot_line().contains("E で堆肥を入れる"), "足元の行に出る: " + main.plot_line())
+		main._harvest()
+		_check(c.composted and g.compost == 1 and hud._message.contains("堆肥を入れた(残り 1かご)。収穫が 25% 増える"), "E で堆肥を入れる: " + hud._message)
+		_check(main.plot_line().contains("・堆肥"), "入れた区画の行: " + main.plot_line())
+		g.crops.erase(c)
+		w.land.toggle_plot(at)
+		g.straw = straw
+	# 片付け
+	k.site = null
+	k.batches.clear()
+	k.changed.emit()
+	w.cabin.materials.log = keep[0]
+	g.grass = keep[1]
+	g.compost = keep[2]
+	w.visitors.visit = keep[3]
+	_check(view.get_child_count() == 0 and main.compost_line() == "", "片付けると何も出ない")
 
 # ムクドリの巣箱: L で作る・HUD の行・作っている形と掛けた形・ムクドリの姿
 func _test_nest_box_view() -> void:
