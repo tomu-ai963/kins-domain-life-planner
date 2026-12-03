@@ -121,10 +121,10 @@ func _raid(id: String, today: String, rate: float) -> void:
 	var c: Dictionary = targets[rng.randi_range(0, targets.size() - 1)]
 	var kind: String = c.kind
 	if p.dig:
-		garden.dig_up(c)
+		garden.dig_up(c, id)
 		last_damage.append({"id": id, "kind": kind, "dug": true, "gone": true})
 	else:
-		var gone: bool = garden.bite(c)
+		var gone: bool = garden.bite(c, id)
 		last_damage.append({"id": id, "kind": kind, "dug": false, "gone": gone})
 
 # ── セーブ用(ファイルの読み書きは GameWorld) ───────────────────────

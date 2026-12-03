@@ -23,6 +23,7 @@ func _initialize() -> void:
 	_test_mulch()
 	_test_species()
 	_test_raids()
+	_test_scars()
 	_test_friendship()
 	_test_offer()
 	_test_save()
@@ -196,6 +197,68 @@ func _test_raids() -> void:
 	g.bite(c2)
 	_check(g.harvest_at(Vector2(36, 30)) == "harvested" and g.last_bitten and g.last_harvest_kg == ceili(Garden.CROPS.cabbage.yield_kg * 0.5), "かじられた区画の収量は半分")
 	_check(Pests.PESTS.boar.dig and Pests.PESTS.ezo_deer.dig and not Pests.PESTS.hare.dig, "イノシシとエゾシカは掘り返す")
+
+# 荒らされて空いた区画の跡(2026-12-03): 食べ尽くされた・掘り返された区画に SCAR_DAYS 日残る。まき直すと消える
+func _test_scars() -> void:
+	print("荒らされた跡")
+	var w := _world("tokyo")
+	var g := w.garden
+	var c := _crop(w, AT, "cabbage")
+	g.bite(c, "hare")
+	_check(g.scars.is_empty() and g.scar_at(AT).is_empty(), "かじられただけなら跡は残らない(株が茎だけになるのは見た目)")
+	g.bite(c, "hare")
+	g.bite(c, "hare")
+	var s: Dictionary = g.scar_at(AT)
+	_check(not s.is_empty() and not s.dug and s.by == "hare" and s.day == g.day_number(), "食べ尽くされた区画に跡が残る")
+	var c2 := _crop(w, AT + Vector2(6, 0), "potato")
+	g.dig_up(c2, "boar")
+	var s2: Dictionary = g.scar_at(AT + Vector2(6, 0))
+	_check(not s2.is_empty() and s2.dug and s2.by == "boar", "掘り返された区画に跡が残る")
+	_check(g.visible_scars().size() == 2, "見える跡は 2 つ")
+	# 区画の中のどこに立っても同じ跡
+	_check(g.scar_at(AT + Vector2(1.2, -1.2)) == s, "区画の中なら同じ跡")
+	# セーブ
+	w.save_game()
+	var r := GameWorld.new()
+	r.save_path = TEST_SAVE
+	r.time.set_today(w.forest.today())
+	r.load_game()
+	var rs: Dictionary = r.garden.scar_at(AT + Vector2(6, 0))
+	_check(r.garden.scars.size() == 2 and rs.dug and rs.by == "boar" and rs.day == s2.day, "跡を読み戻す")
+	# まき直すと消える
+	g.seeds.cabbage = 1
+	g.sow(AT, "cabbage")
+	_check(g.scar_at(AT).is_empty() and g.scars.size() == 1, "まき直すと跡は消える")
+	# 日がたつと消える
+	_next_day(w, Garden.SCAR_DAYS - 1)
+	_check(not g.scar_at(AT + Vector2(6, 0)).is_empty(), "%d 日目までは残る" % Garden.SCAR_DAYS)
+	_next_day(w)
+	_check(g.scar_at(AT + Vector2(6, 0)).is_empty() and g.visible_scars().is_empty(), "%d 日たつと消える" % Garden.SCAR_DAYS)
+	_check(g.to_save().scars.is_empty(), "消えた跡は保存しない")
+	# 区画を取り消した場所には出ない
+	var c3 := _crop(w, AT + Vector2(12, 0), "cabbage")
+	g.dig_up(c3, "boar")
+	w.land.toggle_plot(AT + Vector2(12, 0))
+	_check(g.scar_at(AT + Vector2(12, 0)).is_empty() and g.visible_scars().is_empty(), "区画を取り消すと跡は見えない")
+	# 夜に荒らされると、その生き物の跡が付く
+	var rw := _raid_world("tokyo")
+	var found := false
+	for d in range(40):
+		rw.pests.friendship = 0
+		_next_day(rw)
+		for dmg in rw.pests.last_damage:
+			if dmg.gone:
+				found = rw.garden.scars.any(func(x): return x.by == dmg.id and x.dug == dmg.dug and x.day == rw.garden.day_number())
+		if found:
+			break
+	_check(found, "夜に空いた区画には、荒らした生き物の跡が付く")
+	# 記録のない古いセーブ・おかしな記録
+	var old := GameWorld.new()
+	old.garden.forest = old.forest
+	old.garden.from_save({})
+	_check(old.garden.scars.is_empty(), "跡の記録がない古いセーブは、跡なしから")
+	old.garden.from_save({"scars": [{"x": 1, "y": 2, "day": 5, "dug": true, "by": "boar"}, {"x": 1}, "x", {"x": 3, "y": 3}]})
+	_check(old.garden.scars.size() == 1 and old.garden.scars[0].dug, "読めない跡は飛ばす")
 
 func _test_friendship() -> void:
 	print("仲良し度")

@@ -503,6 +503,37 @@ func _test_3d_garden() -> void:
 	main._harvest()
 	_check(g.produce.radish == 6 and view.part_count() == 0 and view.get_child_count() == 0, "E で収穫でき、区画は空きに戻る")
 
+	# 荒らされた区画の見た目(2026-12-03): かじられた株は茎だけ・食べ尽くされた跡・掘り返された跡
+	var whats := func(): return view.parts().map(func(x): return x.what)
+	g.seeds.radish = 1
+	main._on_plant_tree(main.player_pos())
+	c = g.crop_at(main.player_pos())
+	g.bite(c, "hare")
+	_check(whats.call().count("stub") == 4 and whats.call().count("leaf") == 8, "1 回かじられると 12 株のうち 4 株が茎だけになる")
+	var stubs_first: Array = view.bitten_spots(c)
+	g.bite(c, "hare")
+	_check(whats.call().count("stub") == 8 and view.bitten_spots(c).slice(0, 4) == stubs_first, "2 回目は 8 株(前にかじられた株はそのまま)")
+	_check(main.plot_line().contains("かじられた"), "HUD にかじられたことが出る")
+	g.bite(c, "hare")
+	_check(g.crop_at(main.player_pos()).is_empty() and whats.call().count("stub") == 12 and view.part_count() == 12, "食べ尽くされると、12 株とも茎だけが残る")
+	_check(main.plot_line() == "足元の区画: 空き・%sに食べ尽くされた跡(SPACE でまく)" % w.wildlife.SPECIES.hare.name, "HUD に誰に荒らされたかが出る: " + main.plot_line())
+	g.seeds.radish = 1
+	main._on_plant_tree(main.player_pos())
+	_check(whats.call().count("stub") == 0 and whats.call().count("leaf") == 12, "まき直すと跡は消える")
+	g.dig_up(g.crop_at(main.player_pos()), "boar")
+	var dug: Array = whats.call()
+	_check(dug.count("turned") == 1 and dug.count("clod") == view.CLODS and dug.count("scrap") == view.SCRAPS and dug.count("leaf") == 0, "掘り返されると、土がめくれて塊と葉が転がる")
+	_check(main.plot_line() == "足元の区画: 空き・%sに掘り返された跡(SPACE でまく)" % w.wildlife.SPECIES.boar.name, "HUD に掘り返されたことが出る: " + main.plot_line())
+	var turned_node := view.get_children().filter(func(n): return n.material_override.albedo_color == view.TURNED)
+	_check(turned_node.size() == 1 and turned_node[0].cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "めくれた土は影を落とさない平たい板")
+	var keep_day: String = w.forest.today()
+	w.time.shift_days(g.SCAR_DAYS)
+	w.forest.calendar_changed.emit()
+	_check(view.part_count() == 0 and main.plot_line() == "足元の区画: 空き(SPACE でまく)", "%d 日たつと跡は消える" % g.SCAR_DAYS)
+	w.time.set_today(keep_day)
+	g.scars.clear()
+	g.changed.emit()
+
 	# 市場の画面の行: 持っている野菜だけ売る行が出る
 	var has_row := func(id): return main.shop_rows().any(func(r): return r.id == id)
 	_check(has_row.call("sell_radish") and not has_row.call("sell_garlic"), "持っている野菜だけ、売る行が出る")

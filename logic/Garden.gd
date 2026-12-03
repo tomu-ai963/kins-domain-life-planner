@@ -25,6 +25,8 @@ const STRAW_PER_GRAIN := 2  # 穀物 1 区画の収穫で取れるわら(束。1
 # 食害(logic/Pests.gd): かじられた区画は、1 回ごとに収量が BITE_YIELD 倍になり、BITES_TO_LOSE 回で食べ尽くされる
 const BITE_YIELD := 0.5
 const BITES_TO_LOSE := 3
+# 荒らされて空いた区画の跡(2026-12-03): 食べ尽くされた茎・掘り返された土が、この日数だけ残る。種をまくと消える
+const SCAR_DAYS := 3
 
 # seasons: まける季節(苗を植えられる季節) / grow_days: 毎日水をやったときの日数(現実の日数から縮めたもの)
 # yield_kg: 1 区画(9m²)の収量。現実の 1m² あたりの目安 × 9
@@ -82,6 +84,7 @@ var forest: Forest  # 季節・日付・雨・先送りプレビューは Forest
 
 var crops := []    # [{pos: Vector2(区画の中心), kind, sown_day: int, water_days: int, last_watered, head,
                    #   weeded_day: int(最後に草を抜いた日。はじめはまいた日), weed_days: int(抜く前に生えていた日数の合計), mulched: bool, bites: int}]
+var scars := []    # 荒らされて空いた区画の跡 [{pos: Vector2(区画の中心), day: int(荒らされた日), dug: bool(掘り返された), by: String(Wildlife の id)}]
 var straw := 0     # わら(束)
 var seeds := {}    # 野菜ごとの種の数(1 つで 1 区画ぶん)
 var produce := {}  # 野菜ごとの収穫物(kg)。市場で売る
@@ -147,6 +150,7 @@ func sow(pos: Vector2, kind: String, from_seedling := false) -> String:
 		"head": SEEDLING_HEAD_START if from_seedling else 0.0,
 		"weeded_day": day_number(), "weed_days": 0, "mulched": false, "bites": 0,
 	})
+	scars = scars.filter(func(s): return s.pos != c)  # まき直すと、荒らされた跡は消える
 	# 雨の日は一日中降っている扱い。あとからまいた区画も水やり済みにする
 	if forest.is_raining():
 		_water(crops[-1])
@@ -312,18 +316,44 @@ func mulch_at(pos: Vector2) -> String:
 
 # ── 食害(logic/Pests.gd が呼ぶ) ─────────────────────────────────
 # c をかじる。BITES_TO_LOSE 回で食べ尽くされて区画が空く。食べ尽くされたら true
-func bite(c: Dictionary) -> bool:
+func bite(c: Dictionary, by := "") -> bool:
 	c.bites = int(c.get("bites", 0)) + 1
 	var gone: bool = c.bites >= BITES_TO_LOSE
 	if gone:
 		crops.erase(c)
+		_add_scar(c.pos, false, by)
 	_commit()
 	return gone
 
 # c を掘り返す(イノシシ・シカ。区画が空く)
-func dig_up(c: Dictionary) -> void:
+func dig_up(c: Dictionary, by := "") -> void:
 	crops.erase(c)
+	_add_scar(c.pos, true, by)
 	_commit()
+
+func _add_scar(pos: Vector2, dug: bool, by: String) -> void:
+	scars = scars.filter(func(s): return s.pos != pos)
+	scars.append({"pos": pos, "day": day_number(), "dug": dug, "by": by})
+
+# 足元の区画に残っている、荒らされた跡(SCAR_DAYS 日まで。野菜をまいた区画・区画でなくなった場所にはない)。なければ {}
+func scar_at(pos: Vector2) -> Dictionary:
+	if land.plot_at(pos) == null:
+		return {}
+	var c: Vector2 = land.plot_center(pos)
+	if not crop_at(c).is_empty():
+		return {}
+	for s in scars:
+		if s.pos == c and _scar_fresh(s):
+			return s
+	return {}
+
+# 今見えている跡(描く用)
+func visible_scars() -> Array:
+	return scars.filter(func(s): return _scar_fresh(s) and land.plot_at(s.pos) != null and crop_at(s.pos).is_empty())
+
+func _scar_fresh(s: Dictionary) -> bool:
+	var age: int = day_number() - int(s.day)
+	return age >= 0 and age < SCAR_DAYS
 
 # 足元の野菜を抜く(種は戻らない)。抜いたら true
 func remove_at(pos: Vector2) -> bool:
@@ -493,7 +523,11 @@ func to_save() -> Dictionary:
 			"water_days": c.water_days, "last_watered": c.last_watered, "head": c.get("head", 0.0),
 			"weeded_day": c.get("weeded_day", day_number()), "weed_days": c.get("weed_days", 0), "mulched": c.get("mulched", false), "bites": c.get("bites", 0),
 		})
-	return {"crops": list, "seeds": seeds, "produce": produce, "tilled_day": tilled_day, "tilled_count": tilled_count, "straw": straw}
+	var scar_list := []
+	for s in scars:
+		if _scar_fresh(s):  # 古い跡は保存しない
+			scar_list.append({"x": s.pos.x, "y": s.pos.y, "day": s.day, "dug": s.dug, "by": s.by})
+	return {"crops": list, "seeds": seeds, "produce": produce, "tilled_day": tilled_day, "tilled_count": tilled_count, "straw": straw, "scars": scar_list}
 
 func from_save(d: Dictionary) -> void:
 	tilled_day = SaveRead.text(d, "tilled_day")
@@ -526,4 +560,12 @@ func from_save(d: Dictionary) -> void:
 			"mulched": c.get("mulched", false) == true,
 			"bites": mini(BITES_TO_LOSE - 1, SaveRead.count(c, "bites")),
 		})
+	# 荒らされた跡の記録がないセーブ(2026-12-03 より前)は、跡なしから。読めない跡は 1 つずつ飛ばす
+	scars.clear()
+	for item in SaveRead.list(d.get("scars")):
+		var s := SaveRead.dict(item)
+		var pos = SaveRead.point(s)
+		if pos == null or not SaveRead.is_num(s.get("day")):
+			continue
+		scars.append({"pos": pos, "day": SaveRead.whole(s, "day"), "dug": s.get("dug", false) == true, "by": SaveRead.text(s, "by")})
 	changed.emit()

@@ -1206,6 +1206,11 @@ func plot_line() -> String:
 		return ""
 	var c: Dictionary = g.crop_at(pos)
 	if c.is_empty():
+		# 荒らされて空いた区画は、跡が残っているあいだ、誰に荒らされたかを出す(2026-12-03)
+		var scar: Dictionary = g.scar_at(pos)
+		if not scar.is_empty():
+			var who: String = world.wildlife.SPECIES.get(scar.by, {}).get("name", "生き物")
+			return "足元の区画: 空き・%sに%sれた跡(SPACE でまく)" % [who, "掘り返さ" if scar.dug else "食べ尽くさ"]
 		return "足元の区画: 空き(SPACE でまく)"
 	var crop_name: String = g.CROPS[c.kind].name
 	if g.is_spoiled(c):

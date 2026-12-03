@@ -4,6 +4,8 @@ extends Node3D
 # 状態とルールは logic/Garden.gd。区画(LandView3D の土の箱)の上に、畝に沿って 3 列 × 4 株を並べる。
 # 葉は育ち具合で大きくなり、収穫できる野菜には実を付ける。今日水をあげた区画は土が濡れて暗くなる。
 # 雑草が生えた区画は、株のあいだに草が増える(生えて長いほど多い)。わらを敷いた区画は、土の上が黄土色になる。
+# 荒らされた区画(2026-12-03): かじられた区画は、1 回ごとに BITTEN_PER_BITE 株が短い茎だけになる。
+# 食べ尽くされて空いた区画には茎だけが並び、掘り返された区画は土がめくれて塊が散らばる(Garden.SCAR_DAYS 日まで)。
 # 同じ形・同じ色の部品は MultiMesh でまとめて 1 回で描く(1 区画 25 個ほどの部品を、別々の部品にしない。レビュー M1)
 const Garden = preload("res://logic/Garden.gd")
 const Look = preload("res://view/3d/Look.gd")
@@ -17,6 +19,14 @@ const WEED := Color(0.70, 0.74, 0.26)     # 雑草の色(野菜の葉と見分�
 const STRAW := Color(0.80, 0.68, 0.40)    # 敷いたわらの色
 const PADDY_WATER := Color(0.42, 0.62, 0.74, 0.8)  # 田んぼに張った水の色(空を映した水色)
 const MAX_WEEDS := 8                      # 1 区画に見せる雑草の株の数(生えて 4 日でいっぱい)
+const STUB := Color(0.78, 0.70, 0.40)     # かじられて残った茎の色(枯れかけの黄土色。土の上で見えるよう明るめ)
+const STUB_SIZE := Vector3(0.10, 0.16, 0.10)
+const TURNED := Color(0.24, 0.15, 0.08)   # 掘り返されて湿った土の色(区画の土 0.42, 0.28, 0.16 より暗い)
+const CLOD := Color(0.46, 0.31, 0.17)     # 掘り返された土の塊の色(めくれた土の上で見えるよう、乾いた明るい色)
+const SCRAP := Color(0.48, 0.50, 0.24)    # 掘り返されて転がった、しおれた葉の色
+const BITTEN_PER_BITE := 4               # かじられた 1 回で茎だけになる株の数(12 株のうち)
+const CLODS := 10                         # 掘り返された区画に散らばる土の塊の数
+const SCRAPS := 3                         # 掘り返された区画に転がる葉の数
 
 # size: 育ちきった葉の幅・高さ・奥行き(m) / ball: 丸い葉(false なら細長い円錐)
 # ripe / ripe_size: 収穫できるときに見える実の色と大きさ
@@ -58,11 +68,12 @@ var _cone := CylinderMesh.new()
 var _wet_mesh := BoxMesh.new()
 var _wet_mat := Look.mat(Color(0.14, 0.09, 0.06, 0.55))
 var _straw_mesh := BoxMesh.new()
+var _stem := CylinderMesh.new()
 var _mats := {}
 # 描く部品は、形・種類・色ごとの組に入れる(組ごとに 1 つの MultiMesh)
 var _groups := []                  # [{what: leaf/fruit/wet/water/straw/weed, mesh, color, xforms: [Transform3D]}]
 var _index := {}                   # [mesh, what, color] → _groups の番号
-var _order := PackedInt32Array()   # 置いた順の組の番号(区画ごとに 濡れた土 → 水 → わら → 雑草 → 株と実)。テスト用の parts() が使う
+var _order := PackedInt32Array()   # 置いた順の組の番号(区画ごとに 濡れた土 → 水 → わら → 雑草 → 株と実。そのあと荒らされた跡)。テスト用の parts() が使う
 
 func setup(g: Garden) -> void:
 	garden = g
@@ -75,6 +86,11 @@ func setup(g: Garden) -> void:
 	_cone.height = 1.0
 	_cone.radial_segments = 6
 	_cone.rings = 1
+	_stem.top_radius = 0.4
+	_stem.bottom_radius = 0.5
+	_stem.height = 1.0
+	_stem.radial_segments = 5
+	_stem.rings = 1
 	var size: float = garden.land.PLOT_SIZE - 0.3
 	_wet_mesh.size = Vector3(size, 0.01, size)
 	_straw_mesh.size = Vector3(size, 0.03, size)
@@ -149,7 +165,7 @@ func _rebuild() -> void:
 		node.multimesh = mm
 		node.material_override = _wet_mat if g.what == "wet" else _mat(g.color)
 		node.extra_cull_margin = Look.BEND_CULL_MARGIN
-		if g.what in ["wet", "water", "straw"]:
+		if g.what in ["wet", "water", "straw", "turned"]:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # 土の上の平たい板
 		add_child(node)
 
@@ -170,15 +186,62 @@ func _collect() -> void:
 		_add_weeds(c, plot)
 		var leaves: int = _group("leaf", mesh, look.leaf)  # 1 区画の株は同じ組なので、探すのは 1 回だけ
 		var fruits: int = _group("fruit", _ball, fruit) if ratio >= 1.0 else -1
-		for r in range(ROWS):
-			for k in range(COLUMNS):
-				var p := Vector2(
-					c.pos.x - plot * 0.5 + plot * (k + 0.5) / COLUMNS,
-					c.pos.y - plot * 0.5 + plot * (r + 1.0) / (ROWS + 1.0))
+		var bitten := bitten_spots(c)
+		var i := 0
+		for p in _spots(c.pos, plot):
+			if i in bitten:
+				_part("stub", _stem, STUB, Look.at(p, BED_TOP + STUB_SIZE.y * 0.5), STUB_SIZE)
+			else:
 				_put(leaves, Look.at(p, BED_TOP + leaf.y * 0.5), leaf)
 				if fruits >= 0:
 					# 引いたカメラからも分かるように、実は葉の上に見せる
 					_put(fruits, Look.at(p, BED_TOP + leaf.y), look.ripe_size)
+			i += 1
+	for s in garden.visible_scars():
+		_add_scar(s, plot)
+
+# 株を並べる場所(畝に沿って 3 列 × 4 株。左上から順に)
+func _spots(center: Vector2, plot: float) -> Array:
+	var out := []
+	for r in range(ROWS):
+		for k in range(COLUMNS):
+			out.append(Vector2(
+				center.x - plot * 0.5 + plot * (k + 0.5) / COLUMNS,
+				center.y - plot * 0.5 + plot * (r + 1.0) / (ROWS + 1.0)))
+	return out
+
+# かじられて茎だけになった株の番号(0〜11)。場所は区画の位置から決まり、かじられるたびに前の株に足していく
+func bitten_spots(c: Dictionary) -> Array:
+	var n: int = mini(ROWS * COLUMNS, int(c.get("bites", 0)) * BITTEN_PER_BITE)
+	if n <= 0:
+		return []
+	var order := range(ROWS * COLUMNS)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ("bitten:%.1f:%.1f" % [c.pos.x, c.pos.y]).hash()
+	for k in range(order.size() - 1, 0, -1):  # 決まった並べ替え(区画ごとに同じ)
+		var j: int = rng.randi_range(0, k)
+		var t = order[k]
+		order[k] = order[j]
+		order[j] = t
+	return order.slice(0, n)
+
+# 荒らされて空いた区画の跡。食べ尽くされた区画は 12 株とも茎だけ、掘り返された区画は土がめくれて塊と葉が転がる
+func _add_scar(s: Dictionary, plot: float) -> void:
+	if not s.dug:
+		for p in _spots(s.pos, plot):
+			_part("stub", _stem, STUB, Look.at(p, BED_TOP + STUB_SIZE.y * 0.5), STUB_SIZE)
+		return
+	_part("turned", _straw_mesh, TURNED, Look.at(s.pos, BED_TOP + 0.015))
+	var rng := RandomNumberGenerator.new()
+	rng.seed = ("dug:%.1f:%.1f" % [s.pos.x, s.pos.y]).hash()
+	for i in range(CLODS):
+		var p := Vector2(s.pos.x + rng.randf_range(-0.42, 0.42) * plot, s.pos.y + rng.randf_range(-0.42, 0.42) * plot)
+		var w: float = rng.randf_range(0.16, 0.32)
+		var h: float = rng.randf_range(0.07, 0.13)
+		_part("clod", _ball, CLOD, Look.at(p, BED_TOP + h * 0.4), Vector3(w, h, w * rng.randf_range(0.7, 1.0)))
+	for i in range(SCRAPS):
+		var p := Vector2(s.pos.x + rng.randf_range(-0.35, 0.35) * plot, s.pos.y + rng.randf_range(-0.35, 0.35) * plot)
+		_part("scrap", _ball, SCRAP, Look.at(p, BED_TOP + 0.04), Vector3(0.30, 0.05, 0.18))
 
 # 雑草: 株と株のあいだ(畝のあいだ)に、尖った草の束を置く。場所は区画の位置から決まる(描き直しても動かない)
 func _add_weeds(c: Dictionary, plot: float) -> void:
