@@ -35,6 +35,7 @@ const Family = preload("res://logic/Family.gd")
 const Profile = preload("res://logic/Profile.gd")
 const Memorials = preload("res://logic/Memorials.gd")
 const Shiitake = preload("res://logic/Shiitake.gd")
+const Friends = preload("res://logic/Friends.gd")
 
 const SAVE_PATH := "user://kins_domain_save.json"
 # セーブの版(2026-11-11 から書く。レビュー S4)。セーブの形を変える変更(名前・単位を変える、意味を変える)をしたら 1 上げ、
@@ -79,6 +80,7 @@ var family := Family.new()       # 家族(2026-11-16。はじめに 1 度だけ�
 var profile := Profile.new()     # 自分の名前と性別(2026-11-16。いちばんはじめに 1 度だけ決める)
 var memorials := Memorials.new() # 記念樹と歳時記(2026-11-23)
 var shiitake := Shiitake.new()   # 原木シイタケ(2026-11-26)
+var friends := Friends.new()     # 生き物と仲良くなったときの良いこと(2026-12-03)
 var last_pumped := [0, 0]        # 直前にポンプでまとめて水をやった [区画の数, 木の数](文言用・保存しない)
 var is_new_game := false         # 読み込むセーブがなかった(新しく始めた)。県を選んだときに、その土地のはじめの種を配る
 var sound_level := 3             # 音量の段階(0 = 消す、3 = いちばん大きい)。見た目の設定で、ルールには使わない
@@ -222,6 +224,12 @@ func _init() -> void:
 	kitchen.shiitake = shiitake
 	market.shiitake = shiitake
 	shiitake.dirty.connect(save_game)
+	friends.forest = forest
+	friends.pests = pests
+	friends.wildlife = wildlife
+	friends.feeders = feeders
+	friends.spot_ok = wild_tree_ok
+	friends.dirty.connect(save_game)
 
 # 区画(中心 c)を田んぼにできるか: 川か、掘り終えた池から水が引ける範囲(ポンプで水が届く 20m)
 func _paddy_ok(c: Vector2) -> bool:
@@ -259,6 +267,17 @@ func tree_spot_problem(pos: Vector2, with_hodagi := true) -> String:
 	if with_hodagi and shiitake.covers(pos, shiitake.TRUNK_GAP):
 		return "hodagi"
 	return ""
+
+# 生き物が埋めた実から、木がひとりでに生えてよい場所か(logic/Friends.gd。2026-12-03)。
+# 木を植えられる場所で、区画・池から離れているところ(畑や池の作業のじゃまにならないように)
+func wild_tree_ok(pos: Vector2) -> bool:
+	if tree_spot_problem(pos) != "":
+		return false
+	var gap: float = Friends.PLOT_GAP + land.PLOT_SIZE * 0.5
+	for c in land.plots:
+		if absf(c.x - pos.x) < gap and absf(c.y - pos.y) < gap:
+			return false
+	return land.pond == null or pos.distance_to(land.pond) > land.POND_RADIUS + bees.CLEARANCE
 
 # シイタケのほだ木を置けない理由(Shiitake.spot_problem から呼ぶ。日陰かどうかは Shiitake が見る)。"" なら置ける
 # outside / plot / pond / 木を植えられない理由(cabin / hive / feeder / well / mill / tent / yard)
@@ -505,6 +524,7 @@ func check_new_day() -> String:
 	wilds.drop_today()  # 外の林で、今日が種の落ちる日の木
 	garden.apply_frost()
 	pests.night_passed()  # ゆうべ来ていた生き物が畑を荒らす(仲良し度しだい)
+	friends.new_day()     # 仲良しなら、木の実を埋めて餌台に贈り物を置く。春は埋めた実が芽を出す
 	if id == "rain":
 		garden.water_all()
 	pond.catch_up()
@@ -587,6 +607,7 @@ func save_game() -> void:
 	data["profile"] = profile.to_save()
 	data["memorials"] = memorials.to_save()
 	data["shiitake"] = shiitake.to_save()
+	data["friends"] = friends.to_save()
 	var ok := _write_save(JSON.stringify(data))
 	if not ok and not _save_failing:
 		save_failed.emit("保存できなかった(%s)。空き容量やフォルダの書き込みを確かめてほしい。直るまで、閉じると今日の分が残らないかもしれない" % ProjectSettings.globalize_path(save_path).get_base_dir())
@@ -739,6 +760,7 @@ func load_game() -> void:
 	family.from_save(SaveRead.dict(data.get("family")))  # 家族の記録がないセーブ(2026-11-16 より前)は、開いたときに一度だけ選ぶ
 	family.ensure_tent()
 	memorials.from_save(SaveRead.dict(data.get("memorials")), family.dined_day >= 0)  # 記念樹の記録がないセーブ(2026-11-23 より前)は、記念樹なしから
+	friends.from_save(SaveRead.dict(data.get("friends")))  # 記録がないセーブ(2026-12-03 より前)は、埋めた実も贈り物もなしから
 	shiitake.from_save(SaveRead.dict(data.get("shiitake")))  # 原木シイタケの記録がないセーブ(2026-11-26 より前)は、ほだ木なしから
 
 # 今のセーブを「名前.infix日付_時刻.json」として写して残す。残した名前を返す

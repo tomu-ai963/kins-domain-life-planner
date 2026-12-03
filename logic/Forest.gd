@@ -659,6 +659,18 @@ func drop_seeds(date: String) -> void:
 		var off := Vector2.from_angle(rng.randf() * TAU) * rng.randf_range(1.0, 2.5)
 		pickups.append({"pos": tree.pos + off, "species": tree.species, "amount": int(sp.seed_drop)})
 
+# 生き物が埋めた木の実から、ひとりでに芽が出た木(2026-12-03。logic/Friends.gd)。種の数は減らない。
+# 芽は今朝出たところ(植えて 1 日たった種と同じ)。by は埋めた生き物の id(木のそばの行に出す)
+func add_wild_tree(pos: Vector2, species: String, by: String) -> Dictionary:
+	trees.append({
+		"pos": pos, "species": species, "form": "seed", "planted_at": _now() - int(SECONDS_PER_YEAR),
+		"start_age": 0.0, "sprouts": true,
+		"last_harvest": "", "last_watered": "", "bonus_years": 0.0, "pruned_year": 0,
+		"id": _take_id(), "wild_by": by,
+	})
+	_commit()
+	return trees[-1]
+
 # pos から radius 以内に落ちている種を拾う。拾ったもの [{species, amount}] を返す
 func collect_near(pos: Vector2, radius: float) -> Array:
 	var got := []
@@ -948,6 +960,7 @@ func to_save() -> Dictionary:
 			"last_watered": t.last_watered, "bonus_years": t.bonus_years,
 			"pruned_year": int(t.get("pruned_year", 0)),
 			"id": int(t.get("id", 0)),
+			"wild_by": str(t.get("wild_by", "")),
 		})
 	for p in pickups:
 		data.pickups.append({"x": p.pos.x, "y": p.pos.y, "species": p.species, "amount": p.amount})
@@ -992,6 +1005,7 @@ func from_save(data: Dictionary) -> void:
 			"bonus_years": maxf(0.0, SaveRead.num(t, "bonus_years")),
 			"pruned_year": SaveRead.whole(t, "pruned_year"),
 			"id": SaveRead.whole(t, "id"),
+			"wild_by": SaveRead.text(t, "wild_by"),  # 生き物が埋めた実から生えた木(2026-12-03)。記録のない木は ""
 		})
 	# 木の番号(2026-11-23 から)。番号のない木(前のセーブ)と、ほかの木と重なった番号の木には、新しい番号を付ける。
 	# 次の番号は、保存してある数と、今ある木の番号のうち大きいほうの次から(伐った木の番号を使い回さない)

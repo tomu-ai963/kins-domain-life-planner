@@ -39,6 +39,9 @@ func open_names() -> void:
 func tree_info(tree: Dictionary) -> String:
 	var f := world.forest
 	var planted := Forest.date_of_day(f.planted_day(tree))
+	if str(tree.get("wild_by", "")) != "":  # 生き物が埋めた実から生えた木(2026-12-03)
+		planted = Forest.date_of_day(f.planted_day(tree) + 1)  # 芽が出たのは、埋めた実が根付いた次の日(Forest.add_wild_tree)
+		return "%s  %s に芽を出した(%sが埋めた実から)" % [_species_name(str(tree.species)), _date(planted), world.wildlife.SPECIES.get(str(tree.wild_by), {}).get("name", "生き物")]
 	return "%s  %s に植えた(%s)" % [_species_name(str(tree.species)), _date(planted), _planted_days(planted)]
 
 # 歳時記の行(日付の順。同じ日は記念樹が先)。「2026/11/23  コナラ「長男の木」 春の朝、みんなで植えた」。なくなった木は日付を足す

@@ -50,6 +50,7 @@ func _process(_delta: float) -> bool:
 			_test_winter_work()
 			_test_nest_box_view()
 			_test_shiitake_view()
+			_test_friends_view()
 			_test_snow_view()
 			_test_winter_sights()
 		10:
@@ -1539,6 +1540,74 @@ func _test_shiitake_view() -> void:
 	s.stock.shiitake = keep[4]
 	_check(view.get_child_count() == 0, "ほだ木がなくなると見えなくなる")
 
+const GIFT_AT := Vector2(-40, -30)   # 贈り物のテストの場所(ほかのテストの物から離れた場所)
+const WILD_AT := Vector2(-30, -40)   # 生き物が埋めた実から生えた木のテストの場所
+
+# 生き物と仲良くなったときの良いこと(2026-12-03): 贈り物の形・拾う・持ち物・朝の知らせ・生えた木の行
+func _test_friends_view() -> void:
+	print("生き物と仲良し")
+	var w = main.world
+	var hud = main.get_node("HUD")
+	var player: CharacterBody3D = main.get_node("Player")
+	var view = main.get_node("Gifts")
+	var fr = w.friends
+	var keep := [w.pests.friendship, fr.keepsakes.duplicate(), int(w.forest.seeds.get("konara", 0))]
+	fr.keepsakes = {"feather": 0, "pebble": 0}
+	fr.gifts = [
+		{"pos": GIFT_AT, "kind": "feather", "species": "", "amount": 1, "by": "tit"},
+		{"pos": GIFT_AT + Vector2(3, 0), "kind": "seed", "species": "konara", "amount": 2, "by": "squirrel"},
+		{"pos": GIFT_AT + Vector2(6, 0), "kind": "pebble", "species": "", "amount": 1, "by": "crow"},
+	]
+	fr.changed.emit()
+	_check(view.get_child_count() == 3, "贈り物が 3 つ見える")
+	var shape := func(i): return view.get_child(i).get_child(0).get_child_count()
+	_check(shape.call(0) == 2 and shape.call(1) == 6 and shape.call(2) == 1, "羽(軸と先)・どんぐり 3 つ(帽子つき)・小石の形")
+	_check(view.get_children().all(func(n): return n.get_child_count() == 3), "落ちている種と同じ、拾える輪と浮かぶ目印が付く")
+	_check(absf(view.get_child(1).position.x - (GIFT_AT.x + 3)) < 0.01, "置いてある場所に出る")
+	player.global_position = Vector3(GIFT_AT.x, 0, GIFT_AT.y)
+	main._collect_pickups()
+	_check(fr.gifts.size() == 2 and fr.keepsakes.feather == 1 and hud._message == "シジュウカラが置いていった羽を拾った(羽 1枚。持ち物に残る)", "歩いて近づくと羽を拾う: " + hud._message)
+	_check(view.get_child_count() == 2, "拾うと見えなくなる")
+	player.global_position = Vector3(GIFT_AT.x + 3, 0, GIFT_AT.y)
+	main._collect_pickups()
+	_check(int(w.forest.seeds.konara) == keep[2] + 2 and hud._message == "リスが置いていったコナラのどんぐりを拾った(コナラの種 +2)", "木の実は種になる: " + hud._message)
+	player.global_position = Vector3(GIFT_AT.x + 6, 0, GIFT_AT.y)
+	main._collect_pickups()
+	_check(fr.keepsakes.pebble == 1 and hud._message.begins_with("カラスが置いていったきれいな小石を拾った"), "カラスはきれいな小石: " + hud._message)
+	# 持ち物の仲良し度の行
+	w.pests.friendship = 30
+	_check(main.friendship_line().contains("80 で仲良し: 畑を荒らさない・近づいても逃げない・木の実を埋める・餌台に贈り物"), "仲良くなると何が良いかが出る: " + main.friendship_line())
+	_check(main.friendship_line().ends_with("記念品: 羽 1枚・きれいな小石 1個"), "記念品が持ち物に残る: " + main.friendship_line())
+	fr.caches = [{"pos": WILD_AT + Vector2(5, 0), "species": "konara", "day": 1, "by": "squirrel"}]
+	_check(main.friendship_line().ends_with("埋めた実 1(春に芽を出すかもしれない)"), "埋めた実の数も出る")
+	fr.caches = []
+	# 朝の知らせ
+	fr.last_sprouted = [{"species": "konara", "by": "squirrel"}, {"species": "konara", "by": "squirrel"}, {"species": "cedar", "by": "yamagara"}]
+	fr.last_cached = {"pos": WILD_AT, "species": "mizunara", "day": 1, "by": "squirrel"}
+	fr.last_gifts = 1
+	var lines: PackedStringArray = main.friends_work.morning_lines()
+	_check(lines == PackedStringArray(["リスが埋めておいたコナラのどんぐりから、芽が出た(2本)", "ヤマガラが埋めておいたシベリア杉の実から、芽が出た(1本)",
+		"リスがミズナラのどんぐりを土に埋めていた(食べ忘れると、春に芽を出すかもしれない)", "餌台のそばに、生き物が何か置いていった(近づくと拾える)"]), "朝の知らせ: " + " / ".join(lines))
+	fr.last_sprouted = []
+	fr.last_cached = {}
+	fr.last_gifts = 0
+	# 生き物が埋めた実から生えた木
+	w.forest.seeds.konara = int(w.forest.seeds.konara)
+	var t: Dictionary = w.forest.add_wild_tree(WILD_AT, "konara", "squirrel")
+	player.global_position = Vector3(WILD_AT.x + 0.8, 0, WILD_AT.y)
+	_check(main.wild_tree_line() == "コナラ: リスが埋めたコナラのどんぐりから生えた木", "そばに立つと、誰が埋めた実から生えたかが出る: " + main.wild_tree_line())
+	_check(main.tree_memorials.tree_info(t).contains("に芽を出した(リスが埋めた実から)"), "名前を付ける画面の木の行: " + main.tree_memorials.tree_info(t))
+	_check(w.forest.is_established(t) and main.get_node("Trees").get_child_count() > 0, "芽はもう出ている")
+	# 片付け
+	w.forest.trees.erase(t)
+	w.forest.changed.emit()
+	w.pests.friendship = keep[0]
+	fr.keepsakes = keep[1]
+	w.forest.seeds.konara = keep[2]
+	fr.gifts = []
+	fr.changed.emit()
+	_check(view.get_child_count() == 0 and main.wild_tree_line() == "", "片付けると何も出ない")
+
 # ムクドリの巣箱: L で作る・HUD の行・作っている形と掛けた形・ムクドリの姿
 func _test_nest_box_view() -> void:
 	print("ムクドリの巣箱")
@@ -2762,6 +2831,24 @@ func _test_wildlife_view() -> void:
 	var wing_tip: Vector3 = bird.wings[1].basis * Vector3.RIGHT
 	var wing_tip_l: Vector3 = bird.wings[0].basis * Vector3.LEFT
 	_check(wing_tip.z > 0.9 and wing_tip_l.z > 0.9, "降りると羽を背中へたたむ")
+	# 仲良しなら逃げない(2026-12-03)。止まって、こちらを向く
+	var keep_friend: int = w.pests.friendship
+	w.pests.friendship = w.pests.FRIEND_SAFE
+	bird.mode = "walk"
+	var tame_at: Vector2 = bird.pos
+	var tame_near: Vector2 = bird.pos + Vector2(1.0, 0)
+	view._walk(bird, 0.02, tame_near)
+	_check(bird.mode == "idle" and bird.pos == tame_at, "仲良しなら、近づいても小鳥は逃げずに止まる")
+	_check(is_equal_approx(bird.node.rotation.y, atan2(-1.0, 0.0)), "近づいた人のほうを向く")
+	for _i in range(20):
+		view._walk(bird, 0.1, tame_near)
+	_check(bird.mode == "idle" and bird.pos == tame_at, "そばにいるあいだは止まったまま")
+	bird.wait = 0.0  # 止まっている時間がすぎたとする
+	view._walk(bird, 0.1, Vector2(500, 500))
+	_check(bird.mode == "walk", "離れると、また歩きだす")
+	_check(view.stays_near("boar") and view.stays_near("hare") and not view.stays_near("migrant"), "渡り鳥は通りすがりなので、仲良しでも逃げる")
+	w.pests.friendship = keep_friend
+	_check(not view.stays_near("sparrow"), "仲良しでなくなると、また逃げる")
 
 	# 虫はひらひら飛ぶ。住みかから離れすぎない
 	var butterfly: Dictionary = view._animals.filter(func(a): return a.id == "butterfly")[0]

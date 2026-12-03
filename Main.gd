@@ -18,6 +18,8 @@ const KitchenPanel = preload("res://view/main/KitchenPanel.gd")
 const MarketPanel = preload("res://view/main/MarketPanel.gd")
 const TreeMemorials = preload("res://view/main/TreeMemorials.gd")
 const ShiitakeWork = preload("res://view/main/ShiitakeWork.gd")
+const FriendsWork = preload("res://view/main/FriendsWork.gd")
+const GiftsView = preload("res://view/3d/GiftsView3D.gd")
 const REACH := 2.0    # 足元 2m 以内
 const PICKUP_RADIUS := 1.2  # 落ちている種は、これだけ近づくと拾う
 const FELL_CONFIRM_SECONDS := 4.0  # 根付いた木は、この時間内にもう一度 Z を押すと伐れる
@@ -62,6 +64,7 @@ var kitchen_panel := KitchenPanel.new(self)
 var market_panel := MarketPanel.new(self)
 var tree_memorials := TreeMemorials.new(self)
 var shiitake_work := ShiitakeWork.new(self)  # 原木シイタケ(2026-11-26)
+var friends_work := FriendsWork.new(self)    # 生き物と仲良くなったときの良いこと(2026-12-03)
 
 func _ready() -> void:
 	# 本物のセーブのときだけ控えを取る(テストや確認用のセーブでは取らない)
@@ -219,6 +222,11 @@ func _setup_3d_only() -> void:
 	hodagi_view.setup(world.shiitake)
 	$Cabin.set_kitchen(world.kitchen)
 	$Wildlife.setup(world.wildlife, $Player)
+	$Wildlife.is_tame = world.friends.is_tame  # 仲良しなら近づいても逃げない(2026-12-03)
+	var gifts_view := GiftsView.new()  # 餌台のそばの贈り物(2026-12-03)
+	gifts_view.name = "Gifts"
+	add_child(gifts_view)
+	gifts_view.setup(world.friends)
 	$Visitor.setup(world.visitors, $Player)
 	var family_view := FamilyView.new()
 	family_view.name = "Family"
@@ -334,6 +342,7 @@ func _check_new_day() -> void:
 	if world.bees.last_arrivals > 0:
 		lines.append("空の巣箱に蜂が入った(%d箱)" % world.bees.last_arrivals)
 	lines.append_array(shiitake_work.morning_lines())
+	lines.append_array(friends_work.morning_lines())
 	if world.snow.last_fell:
 		lines.append("雪かきの道が雪で埋まった")
 	if not world.market.last_delivered.is_empty():
@@ -353,8 +362,8 @@ func damage_text(d: Dictionary) -> String:
 # 持ち物に出す、生き物との仲良し度
 func friendship_line() -> String:
 	var p := world.pests
-	var note := "畑を荒らさない" if p.is_safe() else "%d で畑を荒らさなくなる" % p.FRIEND_SAFE
-	return "%d/%d(%s。餌台に餌や野菜を置くと上がり、機械の音で下がる)" % [p.friendship, p.FRIEND_MAX, note]
+	var note := FriendsWork.tame_note() if p.is_safe() else "%d で仲良し: %s" % [p.FRIEND_SAFE, FriendsWork.tame_note()]
+	return "%d/%d(%s。餌台に餌や野菜を置くと上がり、機械の音で下がる)" % [p.friendship, p.FRIEND_MAX, note] + friends_work.stock_text()
 
 # ── 巣箱とはちみつ ─────────────────────────────────────────
 # J: 足元に巣箱を作る / くり抜く / はちみつを採る
@@ -447,7 +456,7 @@ func _friend_gain_text() -> String:
 	var p := world.pests
 	if p.last_gain <= 0:
 		return "(仲良し度 %d/%d)" % [p.friendship, p.FRIEND_MAX]
-	var safe := "。もう畑を荒らさない" if p.is_safe() else ""
+	var safe := "。仲良し: " + FriendsWork.tame_note() if p.is_safe() else ""
 	return "。仲良し度 +%d(%d/%d)%s" % [p.last_gain, p.friendship, p.FRIEND_MAX, safe]
 
 # L(育った木のそば): ムクドリの巣箱を作る / 続きを作る
@@ -599,6 +608,10 @@ func _prune() -> void:
 # 左上に出す、そばの記念樹の 1 行(中身は tree_memorials)
 func memorial_line() -> String:
 	return tree_memorials.memorial_line()
+
+# 左上に出す、生き物が埋めた実から生えた木のそばの 1 行(中身は friends_work。2026-12-03)
+func wild_tree_line() -> String:
+	return friends_work.wild_tree_line()
 
 # 左上に出す、ほだ木のそば・原木を置ける日陰の 1 行(中身は shiitake_work)
 func shiitake_line() -> String:
@@ -763,6 +776,7 @@ func _collect_pickups() -> void:
 	var got: Array = world.forest.collect_near(player_pos(), PICKUP_RADIUS)
 	for g in got:
 		$HUD.show_message("%sの種を拾った(+%d)" % [world.forest.SPECIES[g.species].name, g.amount] + family_talk._family_seeds())
+	friends_work.collect()  # 餌台のそばの、生き物の贈り物(2026-12-03)
 
 # 果樹の収穫の文言(結果が harvested / not_season / young のとき)
 func _fruit_message(result: String) -> String:

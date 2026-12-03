@@ -519,7 +519,7 @@ func _here_line() -> String:
 		market = "市場の前(B で開く)"
 	for line in [_main.people_line(), _main.furniture_line(), market, _main.plot_line(), _main.mill_line(),
 			_main.pond_beside_line(), _main.feeder_line(), _main.shiitake_line(), _main.nest_box_line(), _main.prune_line(),
-			_main.memorial_line()]:
+			_main.memorial_line(), _main.wild_tree_line()]:
 		if line != "":
 			return line
 	# 巣箱のそばだけ(離れているときの「○箱・蜂○箱」は暮らしのページへ)

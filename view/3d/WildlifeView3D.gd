@@ -71,6 +71,7 @@ const OFF_TABLE_DIST := 3.0   # 住みかからこの距離より遠いと地面
 const SETTLE_DIST := 0.6      # 飛んで戻ってきて、歩きに変わる距離
 
 var wildlife: Wildlife
+var is_tame := Callable()     # () -> bool。Main が設定する(仲良し度が高いと、近づいても逃げない。2026-12-03)
 var _player: Node3D
 var _animals := []            # [{id, node, home, pos, mode, wait, target, t, from, seed, wings: [], moves}]
 var _timer := 0.0
@@ -260,7 +261,15 @@ func _flutter(a: Dictionary, delta: float) -> void:
 func _walk(a: Dictionary, delta: float, player_pos: Vector2) -> void:
 	var m: Dictionary = a.moves
 	var near: bool = a.pos.distance_to(player_pos) < FLEE_DIST
-	if near and float(m.flee) > 0.0 and a.mode != "flee":
+	if near and stays_near(a.id):
+		# 仲良しなら逃げずに止まって、こちらを向く(逃げている途中なら、そこで止まる)
+		if a.mode != "idle":
+			a.mode = "idle"
+		a.wait = maxf(float(a.wait), 1.0)
+		var to_player: Vector2 = player_pos - a.pos
+		if to_player.length() > 0.01:
+			a.node.rotation.y = atan2(-to_player.x, -to_player.y)
+	elif near and float(m.flee) > 0.0 and a.mode != "flee":
 		_start_flee(a, player_pos)
 	elif near and float(m.flee) == 0.0:
 		a.mode = "idle"  # ハリネズミは止まって、じっとする
@@ -278,6 +287,10 @@ func _walk(a: Dictionary, delta: float, player_pos: Vector2) -> void:
 		"flee":
 			_step_toward(a, float(m.flee), delta)
 	_place(a, delta)
+
+# 近づいても逃げない生き物か: 仲良しのとき。渡り鳥は通りすがりなので、仲良しでも逃げる
+func stays_near(id: String) -> bool:
+	return id != "migrant" and is_tame.is_valid() and bool(is_tame.call())
 
 func _start_flee(a: Dictionary, player_pos: Vector2) -> void:
 	var m: Dictionary = a.moves
