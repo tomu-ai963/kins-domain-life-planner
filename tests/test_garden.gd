@@ -301,6 +301,8 @@ func _test_save() -> void:
 
 	var w_dirty := _world("autumn", false)
 	w_dirty.load_game()
+	# 読み込むと季節は実際の日付から決め直される(12〜2 月は冬で、まけない)。このテストは秋のつもりなので秋に戻す(2026-12-03)
+	w_dirty.forest.season = "autumn"
 	w_dirty.land.toggle_plot(SPOT + Vector2(3, 0))
 	w_dirty.garden.seeds.radish = 1
 	w_dirty.garden.sow(SPOT + Vector2(3, 0), "radish")

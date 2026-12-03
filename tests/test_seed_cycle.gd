@@ -162,6 +162,8 @@ func _test_old_save_format() -> void:
 	var w := _new_world_keep_save()
 	w.load_game()
 	var t := w.forest
+	# 読み込むと季節は実際の日付から決め直される(リンゴを採れるのは秋だけ)。このテストは秋のつもりなので秋に戻す(2026-12-03)
+	t.season = "autumn"
 	_check(t.time_offset_years == 0.0, "旧セーブの +483年 は読まない")
 	_check(t.seeds.birch == 3 and t.seeds.apple == 1 and t.seeds.cedar == 0, "種の記録がない旧セーブは初期の種から")
 	_check(t.trees.size() == 1 and t.trees[0].last_harvest == "", "旧セーブの木は残り、収穫記録は空")
