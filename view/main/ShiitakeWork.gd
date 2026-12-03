@@ -21,7 +21,11 @@ const PLACE_MESSAGES := {
 }
 const SPOT_NAMES := {"cabin": "小屋", "hive": "巣箱", "feeder": "餌台", "well": "井戸", "mill": "石臼", "tent": "テント", "yard": "小屋の東の庭"}
 
+const CLEAR_CONFIRM_SECONDS := 4.0  # ほだ木のそばで 0 を押したら、この時間内にもう一度押すと片付く(木を伐るときと同じ)
+
 var main: MainScript
+var _clear_pending := {}   # 0 を 1 回押して確認中のほだ木(Shiitake.logs の要素)
+var _clear_deadline := 0.0 # いつまでにもう一度押せば片付くか(秒)
 var world: GameWorld:
 	get:
 		return main.world
@@ -32,16 +36,50 @@ var hud: Node:
 func _init(m: MainScript) -> void:
 	main = m
 
-# 0: 足元にほだ木を置く(コナラ・クヌギの丸太 1 本に種駒 1 袋を打ち込む)
+# 0: 足元にほだ木を置く(コナラ・クヌギの丸太 1 本に種駒 1 袋を打ち込む)。
+# すぐそば(Shiitake.CLEAR_REACH)にほだ木があれば、そのほだ木を片付ける(2026-12-03)
 func place() -> void:
 	var s := world.shiitake
 	var pos: Vector2 = main.player_pos()
+	var near: Dictionary = s.log_near(pos, s.CLEAR_REACH)
+	if not near.is_empty():
+		clear(near, pos)
+		return
 	var result: String = s.place(pos)
 	if result == "placed":
 		main._act("build", pos)
 		hud.show_message("コナラ・クヌギの丸太に種駒を打ち込んで、林の日陰に置いた(ほだ木 %d/%d本)。菌が回るまで %d日。そのあと春と秋、雨の翌日に生えやすい" % [s.logs.size(), s.MAX_LOGS, s.SPAWN_DAYS], 7.0)
 		return
 	hud.show_message(place_message(result))
+
+# ほだ木を片付ける。間違えて押さないように、1 回目は確認の文言だけ出す
+func clear(l: Dictionary, pos: Vector2) -> void:
+	var s := world.shiitake
+	if world.forest.time_offset_years > 0.0:
+		hud.show_message("未来のプレビュー中は片付けられない")
+		return
+	var now: float = Time.get_ticks_msec() / 1000.0
+	if not (is_same(l, _clear_pending) and now <= _clear_deadline):
+		_clear_pending = l
+		_clear_deadline = now + CLEAR_CONFIRM_SECONDS
+		hud.show_message("もう一度 0 でほだ木を片付ける(%s。丸太と種駒は戻らない)" % clear_note(l), CLEAR_CONFIRM_SECONDS)
+		return
+	_clear_pending = {}
+	var at: Vector2 = l.pos
+	if s.clear(pos) != "cleared":
+		return
+	main._act("pull", at)
+	var picked := "。生えていたシイタケを%d個採った" % s.last_caps if s.last_caps > 0 else ""
+	hud.show_message("ほだ木を片付けて、林の土に還した%s(ほだ木 %d/%d本)" % [picked, s.logs.size(), s.MAX_LOGS], 5.0)
+
+# 片付ける前の確認に添える、そのほだ木の様子
+func clear_note(l: Dictionary) -> String:
+	var s := world.shiitake
+	if s.is_ready(l):
+		return "生えているシイタケ %d個は採ってから片付ける" % int(l.caps)
+	if not s.is_colonized(l):
+		return "菌が回るまで、あと %d日" % s.days_to_colonize(l)
+	return "このほだ木から、あと %d回採れる" % (s.FLUSHES - int(l.flushes))
 
 static func place_message(result: String) -> String:
 	if result == "too_many":
@@ -90,7 +128,9 @@ func line() -> String:
 	var pos: Vector2 = main.player_pos()
 	var l: Dictionary = s.log_near(pos)
 	if not l.is_empty():
-		return "ほだ木: " + state_text(l)
+		# すぐそばなら片付けられることも出す。採れるときは E の案内だけ(体のそばの札が「(E で採る)」で決まるため)
+		var clear_hint := "・0 で片付ける" if not s.is_ready(l) and l.pos.distance_to(pos) <= s.CLEAR_REACH else ""
+		return "ほだ木: " + state_text(l) + clear_hint
 	# 置ける日陰: コナラ・クヌギの丸太を持っているときだけ出す(持っていなければ、日陰のたびに出てうるさい)
 	if s.logs.size() >= s.MAX_LOGS or world.cabin.oak_log_count() <= 0 or s.spot_problem(pos) != "":
 		return ""

@@ -1483,6 +1483,19 @@ func _test_shiitake_view() -> void:
 	_check(main.shiitake_line().contains("雨の翌日に生えやすい") or main.shiitake_line().contains("春と秋に生える"), "採ったあとの様子: " + main.shiitake_line())
 	# ほだ木の上には木を植えられない
 	_check(w.tree_spot_problem(l.pos) == "hodagi", "ほだ木の上には植えられない")
+	# 0 で片付ける(2026-12-03): 1 回目は確認だけ、2 回目で片付く
+	_check(main.shiitake_line().ends_with("・0 で片付ける"), "すぐそばでは片付けられることも出る: " + main.shiitake_line())
+	_check(main.near_action().is_empty() or main.near_action()[0] != KEY_0, "片付けは体のそばの札にしない(巣箱や剪定の札を隠さないように): %s" % [main.near_action()])
+	_press(KEY_0)
+	_check(s.logs.size() == 1 and hud._message.begins_with("もう一度 0 でほだ木を片付ける(このほだ木から、あと 5回採れる。丸太と種駒は戻らない)"), "1 回目は確認だけ: " + hud._message)
+	hud.touch_mode = true
+	_check(hud._shown(hud._message).begins_with("もう一度メニューの「原木」でほだ木を片付ける"), "タッチでは 0 がボタンの名前になる: " + hud._shown(hud._message))
+	hud.touch_mode = false
+	_press(KEY_0)
+	_check(s.logs.is_empty() and hud._message.contains("ほだ木を片付けて") and hud._message.contains("0/%d本" % s.MAX_LOGS), "もう一度 0 で片付く: " + hud._message)
+	_check(view.get_child_count() == 0, "片付けたほだ木は見えなくなる")
+	_check(int(s.stock.shiitake) == keep[4] + 9 and c.oak_log_count() == 0 and s.spawn == 0, "丸太と種駒は戻らない")
+	_check(main.shiitake_line() == "", "片付けたあとは、そばの行が消える(丸太がないので置ける案内も出ない)")
 	# 片付け
 	s.logs.clear()
 	s.changed.emit()

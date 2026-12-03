@@ -22,6 +22,7 @@ func _initialize() -> void:
 	_test_market()
 	_test_growth()
 	_test_harvest()
+	_test_clear()
 	_test_rates()
 	_test_save()
 	_test_blocking()
@@ -205,6 +206,40 @@ func _test_harvest() -> void:
 		_check(s.harvest(UNDER + Vector2(0.5, 0)) == "harvested", "%d 回目を採る" % (i + 1))
 	_check(s.stock.shiitake == 10 * Shiitake.FLUSHES and s.last_caps == 10, "採った数が持ち物に入る")
 	_check(s.logs.is_empty() and s.last_rotted == 1, "%d 回採ると朽ちて消える" % Shiitake.FLUSHES)
+
+# 片付ける(2026-12-03): すぐそばのほだ木だけ・生えているシイタケは採る・丸太と種駒は戻らない・プレビュー中はできない
+func _test_clear() -> void:
+	print("片付ける")
+	var w := _world()
+	var s := w.shiitake
+	_supplies(w, 2)
+	s.place(UNDER)
+	var far := UNDER + Vector2(0, 1.4)  # REACH(採れる)の内側だが、CLEAR_REACH の外
+	_check(s.clear(far) == "none" and s.logs.size() == 1, "%.1fm 離れると片付けない(新しく置ける距離)" % far.distance_to(UNDER))
+	_check(s.place(far) == "placed" and s.logs.size() == 2, "そこには前と同じく新しく置ける")
+	_check(s.clear(OPEN) == "none", "そばにほだ木がなければ none")
+	w.forest.time_offset_years = 1.0
+	_check(s.clear(UNDER) == "preview" and s.logs.size() == 2, "未来のプレビュー中は片付けない")
+	w.forest.time_offset_years = 0.0
+	var l: Dictionary = s.log_near(UNDER, Shiitake.CLEAR_REACH)
+	l.caps = 9
+	var stock: int = s.stock.shiitake
+	_check(s.clear(UNDER + Vector2(0.3, 0)) == "cleared", "すぐそばのほだ木を片付ける")
+	_check(s.logs.size() == 1 and not s.logs.has(l) and s.logs[0].pos == far, "近いほうだけが消える")
+	_check(s.stock.shiitake == stock + 9 and s.last_caps == 9, "生えていたシイタケは採ってから片付ける")
+	_check(w.cabin.oak_log_count() == 0 and s.spawn == 0, "丸太と種駒は戻らない")
+	_check(s.clear(far) == "cleared" and s.last_caps == 0 and s.logs.is_empty(), "生えていないほだ木も片付けられる")
+	_check(s.place(UNDER) == "no_log", "片付けても、もう一度置くには新しい丸太がいる")
+	# 片付けたあとのセーブ
+	_supplies(w, 2)
+	s.place(UNDER)
+	s.place(far)
+	s.clear(UNDER)
+	w.save_game()
+	var w2 := GameWorld.new()
+	w2.save_path = TEST_SAVE
+	w2.load_game()
+	_check(w2.shiitake.logs.size() == 1 and w2.shiitake.logs[0].pos == far, "片付けたほだ木はセーブにも残らない(残したほうは残る)")
 
 # 生える確率: 雨の翌日は RAIN_CHANCE、ふだんは DRY_CHANCE ほど(日付と場所で決まる)
 func _test_rates() -> void:

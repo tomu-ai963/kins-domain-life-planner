@@ -28,6 +28,7 @@ const TRUNK_GAP := 0.6      # 幹からこれより近くには置けない
 const LOG_GAP := 1.0        # ほだ木どうしの間
 const REACH := 1.5          # ほだ木からこの距離までなら作業できる
 const LENGTH := 0.9         # ほだ木の長さ(m。見た目と当たりの目安)
+const CLEAR_REACH := LOG_GAP  # 0 で片付けられるのは、この距離までのほだ木(2026-12-03)。もともと新しく置けない近さなので、置ける場所は減らない
 const MAX_CATCH_UP_DAYS := Forest.MAX_CATCH_UP_DAYS
 
 var forest: Forest   # GameWorld が設定する
@@ -158,6 +159,23 @@ func harvest(pos: Vector2) -> String:
 		last_rotted = 1
 	_commit()
 	return "harvested"
+
+# 0(確認のあと): そばのほだ木を片付ける(2026-12-03 とむ「ほだ木を片付ける操作を作って」)。
+# 生えているシイタケは採ってから片付ける(last_caps)。丸太と種駒は戻らない(菌の回った丸太は、もう原木にも薪にもしない)。
+# 結果: cleared / none(CLEAR_REACH 以内にほだ木がない) / preview
+func clear(pos: Vector2) -> String:
+	last_caps = 0
+	if forest.time_offset_years > 0.0:
+		return "preview"
+	var l := log_near(pos, CLEAR_REACH)
+	if l.is_empty():
+		return "none"
+	last_caps = int(l.caps)
+	stock.shiitake = int(stock.shiitake) + last_caps
+	logs.erase(l)
+	last_log = l
+	_commit()
+	return "cleared"
 
 # その日に、そのほだ木に生えるか(日付と場所で決まる。開き直しても同じ)
 func sprouts_on(l: Dictionary, day: int) -> bool:
