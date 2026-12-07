@@ -89,6 +89,16 @@ func _test_tree_spots() -> void:
 	# 土地の外は、ほかの物より先に断る(外の林では種を拾うだけ)
 	w.well.site = Vector2(w.forest.LAND_HALF + 1.0, 0)
 	_check(w.tree_spot_problem(w.well.site) == "outside", "土地の外は、ほかの理由より先")
+	# 木のすぐそば(同じ場所に何本も植えられないように。2026-12-07)
+	var gap: float = w.forest.TREE_GAP
+	w.forest.seeds.birch = 1
+	_check(w.forest.add_tree(OPEN, "birch", "seed"), "(準備)何もない場所に白樺の種をまく")
+	_check(w.tree_spot_problem(OPEN) == "tree", "まいたばかりの種と同じ場所には植えられない")
+	_check(w.tree_spot_problem(OPEN + Vector2(gap - 0.1, 0)) == "tree", "%.1fm より近くには植えられない" % gap)
+	_check(w.tree_spot_problem(OPEN + Vector2(gap + 0.1, 0)) == "", "%.1fm 離れれば植えられる" % gap)
+	_check(w.hodagi_spot_problem(OPEN + Vector2(0.5, 0)) != "tree", "ほだ木を置く場所は、木のそばでも断らない(日陰に置くもの)")
+	w.forest.remove_nearest(OPEN, 1.0)
+	_check(w.tree_spot_problem(OPEN) == "", "木を抜けば、また植えられる")
 
 func _test_cabin_spots() -> void:
 	print("小屋を建てはじめられない場所")

@@ -169,6 +169,7 @@ const TREE_SPOT_MESSAGES := {
 	"tent": "テントの近くには植えられない",
 	"yard": "小屋の東の庭には植えられない(薪割り台と薪を置く場所)",
 	"hodagi": "シイタケのほだ木の上には植えられない",
+	"tree": "すぐそばに木がある(少し離れて植える)",
 }
 
 # 小屋を建てる場所にかかる物(GameWorld.cabin_spot_problem の結果)

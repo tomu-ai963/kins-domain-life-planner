@@ -496,6 +496,14 @@ const LAND_HALF := 50.0
 static func is_outside_land(pos: Vector2) -> bool:
 	return absf(pos.x) > LAND_HALF or absf(pos.y) > LAND_HALF
 
+# 木と木の間をこれだけ空ける(m)。前は同じ場所に何本でも植えられた(2026-12-07 とむ)。
+# まいたばかりの種(土の盛り上がり)も 1 本と数える
+const TREE_GAP := 1.5
+
+# pos から TREE_GAP 未満に、もう木(種・苗木を含む)があるか
+func has_tree_near(pos: Vector2) -> bool:
+	return nearest_index(pos, TREE_GAP, "") >= 0
+
 # 種か苗木を植える。持っていないとき・土地の外では植えない(false)
 func add_tree(pos: Vector2, species: String, form := "seed") -> bool:
 	if is_outside_land(pos):

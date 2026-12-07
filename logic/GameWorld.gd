@@ -255,6 +255,7 @@ func _taken_nearby(pos: Vector2, radius: float) -> bool:
 # ── ここに置けるか(レビュー C3。前は Main にあり、ロジックのテストで守られていなかった) ──────────
 # 木を植えられない理由。"" なら植えられる(区画の上は野菜をまくので、呼ぶ側で先に分ける)
 # outside(土地の外) / cabin / hive / feeder / well / mill / tent / yard(小屋の東の庭) / hodagi(シイタケのほだ木)
+# / tree(すぐそばに木がある。Forest.TREE_GAP。ほだ木を置く場所を見るときは with_hodagi = false で見ない)
 func tree_spot_problem(pos: Vector2, with_hodagi := true) -> String:
 	if forest.is_outside_land(pos):
 		return "outside"  # 外の林では種を拾うだけ(2026-11-16 とむ)
@@ -277,6 +278,8 @@ func tree_spot_problem(pos: Vector2, with_hodagi := true) -> String:
 		return "yard"
 	if with_hodagi and shiitake.covers(pos, shiitake.TRUNK_GAP):
 		return "hodagi"
+	if with_hodagi and forest.has_tree_near(pos):
+		return "tree"
 	return ""
 
 # 生き物が埋めた実から、木がひとりでに生えてよい場所か(logic/Friends.gd。2026-12-03)。
