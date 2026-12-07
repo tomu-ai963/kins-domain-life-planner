@@ -2829,12 +2829,23 @@ func _test_visitor_view() -> void:
 	f.trees.assign(keep_trees)
 	w.kitchen.pot = keep_pot
 
-	# 日記に明日来る人が出る
-	var tomorrow: int = today + 1
-	if vs.is_visit_day(tomorrow):
-		_check(main.kitchen_panel.diary_text().contains("%sが来そう" % vs.CAST[vs.who_on(tomorrow)].name), "明日来る人が日記に出る")
-	else:
-		_check(not main.kitchen_panel.diary_text().contains("が来そう"), "明日来ない日は出ない")
+	# 日記に明日来る人が出る。今日の日付に左右されないよう、明日が訪問日の日と、そうでない日の両方にずらして見る
+	# (前は今日の日付で片方しか通らず、名前を地方ごとにしたとき(64bb1de)の CAST[..].name が残っていた。2026-12-07)
+	var keep_offset: int = w.time.offset_seconds
+	var visit_shift := -1
+	var quiet_shift := -1
+	for d in range(vs.VISIT_CYCLE):
+		if vs.is_visit_day(today + d + 1):
+			visit_shift = d if visit_shift < 0 else visit_shift
+		elif quiet_shift < 0:
+			quiet_shift = d
+	w.time.shift_days(visit_shift)
+	var who: String = vs.who_on(w.forest.day_number() + 1)
+	_check(main.kitchen_panel.diary_text().contains("%sが来そう" % vs.name_of(who)), "明日来る人が日記に出る(%s)" % vs.name_of(who))
+	w.time.offset_seconds = keep_offset
+	w.time.shift_days(quiet_shift)
+	_check(not main.kitchen_panel.diary_text().contains("が来そう"), "明日来ない日は出ない")
+	w.time.offset_seconds = keep_offset
 	vs.visit = {"day": today}
 	player.global_position = Vector3(20, 0, 23)
 
