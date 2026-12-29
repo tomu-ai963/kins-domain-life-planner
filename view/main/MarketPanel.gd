@@ -253,7 +253,7 @@ func _market_action(id: String) -> void:
 		var bought: bool = result == "bought"
 		main._sfx("coin" if bought else "click")
 		if bought and g.form == "extension":
-			hud.show_message("小屋の増築を頼んだ(-%d₽)。窓ガラスとかまどが届いて、西に杭が立った。西の外から H で建てる(丸太%d本・%d日)" % [g.price, world.cabin.ext_total_logs(), main._ext_total_days()], 8.0)
+			hud.show_message("小屋の増築を頼んだ(-%d₽)。窓ガラスとかまどが届いて、西に杭が立った。西の外から H で建てる(丸太%d本・%d日)" % [g.price, world.cabin.ext_total_logs(), main.cabin_work.ext_total_days()], 8.0)
 		elif bought and g.form == "furniture":
 			hud.show_message("%sを買って、増築した部屋に置いた(-%d₽)" % [Msg.FURNITURE_NAMES[g.species], g.price], 5.0)
 		elif bought and g.form == "tool":
