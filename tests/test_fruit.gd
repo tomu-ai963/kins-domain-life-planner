@@ -172,7 +172,9 @@ func _test_planting() -> void:
 	_check(not f.add_tree(AT, "cherry", "sapling"), "苗木がなければ植えられない")
 	f.saplings.cherry = 1
 	_check(f.add_tree(AT, "cherry", "sapling") and f.saplings.cherry == 0, "苗木で植えられる")
-	_check(f.is_established(f.trees[0]) and is_equal_approx(f.real_age_years(f.trees[0]), 1.0), "苗木は根付いて樹齢 1 年から(植えて 3 日で実る)")
+	# 樹齢は時計の秒で進むので、植えてから確かめるまでの 1 分以内のずれは許す
+	var age: float = f.real_age_years(f.trees[0])
+	_check(f.is_established(f.trees[0]) and age >= 1.0 and age < 1.0 + 60.0 / f.SECONDS_PER_YEAR, "苗木は根付いて樹齢 1 年から(植えて 3 日で実る)")
 	_check(f.radius_of(f.trees[0]) > 0.0, "大きさがある")
 	f.season = "winter"
 	_check(not f.can_plant("pear", "sapling"), "冬は植えられない")
