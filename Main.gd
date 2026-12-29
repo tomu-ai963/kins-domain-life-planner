@@ -28,6 +28,7 @@ const WaterWork = preload("res://view/main/WaterWork.gd")
 const CabinWork = preload("res://view/main/CabinWork.gd")
 const AnimalWork = preload("res://view/main/AnimalWork.gd")
 const TreeWork = preload("res://view/main/TreeWork.gd")
+const SidePanel = preload("res://view/main/SidePanel.gd")
 const GiftsView = preload("res://view/3d/GiftsView3D.gd")
 const CompostView = preload("res://view/3d/CompostView3D.gd")
 const REACH := 2.0    # 足元 2m 以内
@@ -67,6 +68,7 @@ var water_work := WaterWork.new(self)        # 水やり・井戸・池(2026-12-
 var cabin_work := CabinWork.new(self)        # 小屋を建てる・薪割り・苗・増築(2026-12-29)
 var animal_work := AnimalWork.new(self)      # 蜂の巣箱・餌台・ムクドリの巣箱(2026-12-29)
 var tree_work := TreeWork.new(self)          # 植える・剪定・伐る(2026-12-29)
+var side_panel := SidePanel.new(self)        # 右の画面の見出しと行(2026-12-29)
 var morning_news := MorningNews.new(self)    # 日付が変わったときの知らせ(2026-12-29)
 var status_lines := StatusLines.new(self)    # 左上と持ち物に出す行の文言(2026-12-29)
 
@@ -334,66 +336,6 @@ func _talk() -> void:
 	$Player.set_physics_process(false)
 	$HUD.open_shop()
 
-# 体のそばに出す、今ここでできること 1 つ(レビュー G6)。[キー(KEY_E など), 言葉]。なければ []
-# 左上の文字の行(people_line・furniture_line・plot_line など)と同じ判断で、上ほど優先する:
-# 話す → 家具 → 市場 → 足元の区画 → 果樹 → 石臼 → 堆肥場 → 水場 → 餌台 → ほだ木 → ムクドリの巣箱 → 蜂の巣箱 → 剪定
-func near_action() -> Array:
-	var pos := player_pos()
-	if people_line().ends_with("(C で話す)"):
-		return [KEY_C, "話す"]
-	var c := world.cabin
-	if c.is_at_chop_block(pos):
-		return [KEY_H, "薪を割る"]
-	if c.is_at_stool(pos):
-		return [KEY_H, "食べる"]
-	if c.is_at_stove(pos):
-		return [KEY_H, "料理"]
-	if c.is_at_bed(pos) or world.family.is_at_bedroll(pos):
-		return [KEY_H, "日記"]
-	if world.market.is_near(pos):
-		return [KEY_B, "市場"]
-	var g := world.garden
-	if world.land.plot_at(pos) != null:
-		var crop: Dictionary = g.crop_at(pos)
-		if crop.is_empty():
-			return [KEY_SPACE, "まく"]
-		if g.is_spoiled(crop) or g.is_ripe(crop):
-			return [KEY_E, "収穫"]
-		if not g.watered_today(crop):
-			return [KEY_Q, "水やり"]
-		if g.has_weeds(crop):
-			return [KEY_E, "草取り"]
-		return []
-	var f := world.forest
-	var fruit: int = f.nearest_fruit_index(pos, REACH)
-	if fruit >= 0 and f.shows_fruit(f.trees[fruit]):
-		return [KEY_E, "収穫"]
-	if world.mill.is_near(pos) and world.mill.total_grain() > 0:
-		return [KEY_O, "挽く"]
-	var heap: Array = compost_work.near_action()
-	if not heap.is_empty():
-		return heap
-	var beside := pond_beside_line()
-	if beside.contains("Q でジョウロに汲む"):
-		return [KEY_Q, "汲む"]
-	if beside.contains("Q でポンプ"):
-		return [KEY_Q, "まとめて水やり"]
-	if feeder_line().contains("L で"):
-		return [KEY_L, "餌を置く"]
-	var hodagi: Array = shiitake_work.near_action()  # ほだ木は育った木の下に置くので、巣箱の案内より先に出す
-	if not hodagi.is_empty():
-		return hodagi
-	if nest_box_line().contains("L で"):
-		return [KEY_L, "巣箱を作る"]
-	var hive := hive_line()
-	if hive.contains("J でくり抜く"):
-		return [KEY_J, "くり抜く"]
-	if hive.contains("採れる(J)"):
-		return [KEY_J, "はちみつ"]
-	if prune_line().contains("X で"):
-		return [KEY_X, "剪定"]
-	return []
-
 # はじめて来た生き物を知らせる(3D だけ。2D には姿がない)。ほかの知らせを消さないよう、出ていないときに見る
 func check_wildlife() -> void:
 	if not has_node("Wildlife") or $HUD.is_message_visible():
@@ -472,62 +414,6 @@ func _select_next_crop(group: String) -> void:
 		return
 	var i: int = order.find(selected_crop)
 	selected_crop = order[(i + 1) % order.size()] if i >= 0 else order[0]
-
-# 右の画面の見出し
-func shop_title() -> String:
-	if _panel == "family":
-		var m: Dictionary = world.family.member(family_talk._family_talk.get("id", ""))
-		return "%s(%s)" % [m.get("name", ""), m.get("relation", "")]
-	if _panel == "visitor":
-		var v := world.visitors
-		return "%s(%s)" % [v.name_of(v.who()), v.LEVEL_NAMES[v.level_of(v.who())]]
-	if _panel == "table":
-		return "腰掛け(クリックか 矢印キー + Enter で選ぶ)"
-	if _panel == "chair":
-		return "揺り椅子"
-	if _panel == "kitchen":
-		return "%s(クリックか 矢印キー + Enter で選ぶ)" % kitchen_panel.POT_PLACES[world.kitchen.active]
-	return "市場(クリックか 矢印キー + Enter で選ぶ)"
-
-# 右の画面の 2 行目
-func shop_header() -> String:
-	if _panel == "family":
-		return family_talk._family_talk.get("text", "")
-	if _panel == "visitor":
-		return visitor_talk.visitor_text()
-	if _panel == "chair":
-		return "ゆらゆら揺れながら、窓の外を眺めている"
-	if _panel == "table":
-		var k := world.kitchen
-		if k.eaten_today().is_empty():
-			return "食べたもので調子が変わる(同じものは1日1つ、%d種類まで)" % k.MEAL_KINDS
-		return "今日は %d/%d種類 食べた: %s" % [k.eaten_today().size(), k.MEAL_KINDS, kitchen_panel._effects_text()]
-	if _panel == "kitchen":
-		return "薪: %d回分   丸太: %d本(丸太1本で%d回分)" % [world.kitchen.firewood, int(world.cabin.materials.log), world.kitchen.LOG_FIRES]
-	return "所持金: %s₽" % $HUD._money_text(world.market.money)
-
-# 右の画面に並べる行 [{id, text, column}]。市場は column 0 = 買う列、1 = 売る列
-func shop_rows() -> Array:
-	if _panel == "kitchen":
-		return kitchen_panel.kitchen_rows()
-	if _panel == "table":
-		return kitchen_panel.table_rows()
-	if _panel == "visitor":
-		return visitor_talk.visitor_rows()
-	if _panel == "family":
-		return family_talk.family_rows()
-	if _panel == "chair":
-		return [{"id": "close", "text": "立つ(H / Esc)", "column": 0}]
-	return market_panel.market_rows()
-
-# 右の画面を描き直すとき、フォーカスを移す行の id(1 回だけ。なければ "")。市場で売る数を選ぶ行に変わったとき
-func take_shop_focus() -> String:
-	return market_panel.take_focus() if _panel == "market" else ""
-
-# 右の画面に今出す行。市場は、今のページの品とページを送る行(ほかの画面は全部)
-func visible_shop_rows() -> Array:
-	var left: int = kitchen_panel._cook_page if _panel == "kitchen" or _panel == "table" else market_panel._buy_page
-	return shop_rows().filter(func(r): return not r.has("page") or r.page == (left if r.column == 0 else market_panel._sell_page))
 
 func _toggle_shop() -> void:
 	if $HUD.is_shop_open():
@@ -722,6 +608,9 @@ func neighbors_line() -> String:
 	return visitor_talk.neighbors_line()
 
 # HUD などが Main から呼ぶので残す(中身は status_lines)
+func near_action() -> Array:
+	return status_lines.near_action()
+
 func people_line() -> String:
 	return status_lines.people_line()
 
@@ -868,3 +757,19 @@ func _on_plant_tree(pos: Vector2) -> void:
 
 func _remove() -> void:
 	tree_work.remove()
+
+# HUD とテストが Main から呼ぶので残す(中身は side_panel)
+func shop_title() -> String:
+	return side_panel.title()
+
+func shop_header() -> String:
+	return side_panel.header()
+
+func shop_rows() -> Array:
+	return side_panel.rows()
+
+func take_shop_focus() -> String:
+	return side_panel.take_focus()
+
+func visible_shop_rows() -> Array:
+	return side_panel.visible_rows()
