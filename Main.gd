@@ -23,6 +23,8 @@ const CompostWork = preload("res://view/main/CompostWork.gd")
 const StatusLines = preload("res://view/main/StatusLines.gd")
 const Words = preload("res://view/main/Words.gd")
 const MorningNews = preload("res://view/main/MorningNews.gd")
+const FieldWork = preload("res://view/main/FieldWork.gd")
+const WaterWork = preload("res://view/main/WaterWork.gd")
 const GiftsView = preload("res://view/3d/GiftsView3D.gd")
 const CompostView = preload("res://view/3d/CompostView3D.gd")
 const REACH := 2.0    # 足元 2m 以内
@@ -61,6 +63,8 @@ var shiitake_work := ShiitakeWork.new(self)  # 原木シイタケ(2026-11-26)
 var friends_work := FriendsWork.new(self)    # 生き物と仲良くなったときの良いこと(2026-12-03)
 var compost_work := CompostWork.new(self)    # 堆肥場(抜いた草を堆肥にする。2026-12-03)
 var words := Words.new(self)                 # 品や道具の名前と単位(2026-12-29)
+var field_work := FieldWork.new(self)        # まく・収穫・区画・石臼(2026-12-29)
+var water_work := WaterWork.new(self)        # 水やり・井戸・池(2026-12-29)
 var morning_news := MorningNews.new(self)    # 日付が変わったときの知らせ(2026-12-29)
 var status_lines := StatusLines.new(self)    # 左上と持ち物に出す行の文言(2026-12-29)
 
@@ -560,25 +564,6 @@ func _collect_pickups() -> void:
 		$HUD.show_message("%sの種を拾った(+%d)" % [world.forest.SPECIES[g.species].name, g.amount] + family_talk._family_seeds())
 	friends_work.collect()  # 餌台のそばの、生き物の贈り物(2026-12-03)
 
-# 果樹の収穫の文言(結果が harvested / not_season / young のとき)
-func _fruit_message(result: String) -> String:
-	var f := world.forest
-	var item: String = f.last_harvest_item
-	var fruit: Dictionary = f.FRUITS[item]
-	var fruit_name: String = f.SPECIES[item].name
-	match result:
-		"harvested":
-			var extra: String = "剪定で +%d%s。" % [f.last_harvest_extra, fruit.unit] if f.last_harvest_extra > 0 else ""
-			if f.last_meal_extra > 0:
-				extra += "漬物で +%d%s。" % [f.last_meal_extra, fruit.unit]
-			return "%sを%d%s収穫した(%s市場で1%s %d₽で売れる)" % [fruit_name, f.last_harvest_count, fruit.unit, extra, fruit.unit, world.market.SELL_PRICES[item]]
-		"not_season":
-			var seasons := PackedStringArray()
-			for s in fruit.seasons:
-				seasons.append(Msg.SEASON_NAMES[s])
-			return "%sが実るのは%s" % [fruit_name, "・".join(seasons)]
-	return "%sはまだ実らない(樹齢%d年から)" % [fruit_name, int(fruit.age)]
-
 # プレイヤーの足元(m)
 func player_pos() -> Vector2:
 	return $Player.ground_pos()
@@ -615,7 +600,7 @@ func _on_plant_tree(pos: Vector2) -> void:
 		return
 	# 菜園の区画の上では、木ではなく野菜をまく
 	if world.land.plot_at(pos) != null:
-		_sow(pos)
+		field_work.sow(pos)
 		return
 	if problem != "":
 		$HUD.show_message(Msg.TREE_SPOT_MESSAGES[problem])
@@ -787,55 +772,6 @@ func _extension_work(pos: Vector2) -> void:
 		"no_wood":
 			$HUD.show_message("丸太が足りない(%d本 必要。市場で買うか、育った木を Z で伐る)" % s.logs_per_day, 5.0)
 
-# ── 池 ────────────────────────────────────────────────────
-func _pond_action() -> void:
-	var result: String = world.pond_action(player_pos())
-	$HUD.show_message(Msg.POND_MESSAGES[result], 5.0)
-	if result == "dug" or result == "finished":
-		_act("dig", world.land.pond)
-	if result == "placed" or result == "finished":
-		world.save_game()
-		_check_quests(Msg.POND_MESSAGES[result])
-
-# 水の出どころへ向く場所(人物の動き用)。川は足元の近くの川の中
-func source_spot(source: String, pos: Vector2) -> Vector2:
-	match source:
-		"well":
-			return world.well.site
-		"river":
-			return Vector2(pos.x, world.river.center_y(pos.x))
-	return world.land.pond
-
-# ── 畑の野菜 ────────────────────────────────────────────────
-func _sow(pos: Vector2) -> void:
-	var g := world.garden
-	var crop: Dictionary = g.CROPS[selected_crop]
-	var planted_by: Dictionary = world.plant_crop(pos, selected_crop)  # 育った苗があれば、種より先に苗を使う
-	var from_seedling: bool = planted_by.from_seedling
-	match planted_by.result:
-		"sown":
-			_act("plant", world.land.plot_center(pos))
-			var verb := "の苗を植えた" if from_seedling else "をまいた"
-			var planted: Dictionary = g.crop_at(pos)
-			if g.misses_frost(planted):
-				# まくのは止めない。間に合わないことだけ知らせる
-				$HUD.show_message("%s%s。ただ、霜(%s)まであと%d日で、育ちきる(%d日)前に枯れてしまう" % [crop.name, verb, g.frost_date_text(), g.days_to_frost(), g.days_left(planted)], 7.0)
-			elif g.CROPS[selected_crop].get("paddy", false):
-				var text := "%sを田植えした(田んぼに水を張った)。毎日水をやれば%d日で収穫できる。水を切らすとほとんど育たない" % [crop.seed_name, g.days_left(planted)]
-				$HUD.show_message(text + family_talk._family_rice(world.land.plot_center(pos)), 6.0)
-			else:
-				$HUD.show_message("%s%s(毎日水をやれば%d日で収穫できる)" % [crop.name, verb, g.days_left(planted)], 5.0)
-		"needs_seedling":
-			$HUD.show_message("%sは苗から育てる(完成した小屋で H を押して鉢にまく)" % crop.name, 5.0)
-		"needs_paddy":
-			$HUD.show_message("田んぼは、川か池から水が引ける区画にだけ作れる(川か、掘った池から %dm 以内)" % int(world.river.PADDY_REACH), 6.0)
-		"occupied":
-			$HUD.show_message("この区画にはもう%sが育っている" % g.CROPS[g.crop_at(pos).kind].name)
-		"not_season":
-			$HUD.show_message("%sをまけるのは%s(今は%s)" % [crop.name, words.crop_seasons(selected_crop), Msg.SEASON_NAMES[world.forest.season]])
-		"no_seed":
-			$HUD.show_message("%sがない(市場で買える)" % crop.seed_name)
-
 # 4〜9: 押すたびに、その組のうちこの土地で育つ次の野菜を選ぶ
 func _select_next_crop(group: String) -> void:
 	var order: Array = world.garden.crops_in(group)
@@ -955,23 +891,6 @@ func _on_shop_action(id: String) -> void:
 		return
 	market_panel._market_action(id)
 
-func _toggle_plot() -> void:
-	var result: String = world.toggle_plot(player_pos())
-	var msg: String = Msg.PLOT_MESSAGES[result]
-	if result == "placed":
-		msg = msg % world.land.plots.size()
-	elif result == "limit":
-		msg = msg % world.garden.NEW_PLOTS_PER_DAY
-	$HUD.show_message(msg)
-	if result == "placed" or result == "removed":
-		_act("dig", world.land.plot_center(player_pos()))
-	_after_land_change(result)
-
-func _after_land_change(result: String) -> void:
-	if result == "placed" or result == "removed":
-		world.save_game()
-		_check_quests()
-
 # クエストを判定し、達成があれば知らせて保存する
 # クエスト・木の節目・図鑑に新しいことがあれば知らせる。prefix は、その前に出ていた知らせ(上書きして消さないように前に並べる)
 func _check_quests(prefix := "") -> void:
@@ -1008,182 +927,12 @@ func _check_quests(prefix := "") -> void:
 func milestone_text(m: Dictionary) -> String:
 	return "木の節目: いちばん年上の%sが樹齢%d年になった" % [world.forest.SPECIES[m.species].name, m.age]
 
-func _harvest() -> void:
-	var g := world.garden
-	var pos := player_pos()
-	# 足元の区画の野菜を先に。収穫できなければ、近くのリンゴを見る
-	var c: Dictionary = g.crop_at(pos)
-	var crop: String = g.harvest_at(pos)
-	if crop == "harvested":
-		var kind: String = c.kind
-		_act("pick", c.pos, kind)
-		var spoiled := "傷んでいて半分だけ。" if g.last_harvest_spoiled else ""
-		if g.last_weed_loss > 0:
-			spoiled += "雑草で -%d%%。" % g.last_weed_loss
-		if g.last_bitten:
-			spoiled += "かじられていた。"
-		if g.last_straw > 0:
-			spoiled += "わら +%d束。" % g.last_straw
-		if g.last_compost_extra > 0:
-			spoiled += "堆肥で +%dkg。" % g.last_compost_extra
-		if g.last_meal_extra > 0:
-			spoiled += "漬物で +%dkg。" % g.last_meal_extra
-		var text := "%sを%dkg収穫した(%s市場で1kg %d₽で売れる)" % [g.CROPS[kind].name, g.last_harvest_kg, spoiled, world.market.SELL_PRICES[kind]]
-		$HUD.show_message(text + family_talk._family_harvest(c.pos, pos))
-		return
-	if crop == "preview":
-		$HUD.show_message(Msg.HARVEST_MESSAGES.preview)
-		return
-	# 育っている区画に雑草が生えていれば抜く
-	if crop == "growing" and g.weed_at(pos) == "weeded":
-		_act("pull", c.pos)
-		var lost := "。ここまでで収量 -%d%%" % roundi(g.weed_loss(c) * 100.0) if g.weed_loss(c) > 0.0 else ""
-		var tip := "" if g.straw > 0 else "。わらを敷くと生えない(穀物の収穫か市場で)"
-		var grass := "。抜いた草 %dかご(%s)" % [g.grass, "堆肥場で - を押すと積める" if world.compost.is_placed() else "- で丸太 %d本の堆肥場を作ると、堆肥にできる" % world.compost.LOG_COST]
-		$HUD.show_message("%sの区画の雑草を抜いた%s。%d日たつとまた生える%s%s" % [g.CROPS[c.kind].name, lost, g.WEED_FREE_DAYS, tip, grass], 5.0)
-		return
-	# そばのほだ木のシイタケ(2026-11-26。区画の上は野菜が先)
-	if c.is_empty() and shiitake_work.try_harvest(pos):
-		return
-	# 足元 2m 以内の果樹を収穫する
-	var result: String = world.forest.harvest_nearest(pos, REACH)
-	if crop == "growing" and result != "harvested":
-		# 果樹がなければ、わらを敷く
-		if g.mulch_at(pos) == "mulched":
-			_act("plant", c.pos)
-			$HUD.show_message("%sの区画にわらを敷いた(残り %d束)。収穫まで雑草が生えない" % [g.CROPS[c.kind].name, g.straw])
-			return
-		# わらの次は堆肥(2026-12-03)
-		if g.compost_at(pos) == "composted":
-			_act("plant", c.pos)
-			$HUD.show_message("%sの区画に堆肥を入れた(残り %dかご)。収穫が %d%% 増える" % [g.CROPS[c.kind].name, g.compost, roundi((g.COMPOST_YIELD - 1.0) * 100.0)])
-			return
-		$HUD.show_message("%sはまだ育っている(あと%d日)" % [g.CROPS[c.kind].name, g.days_left(c)])
-		return
-	if result == "harvested":
-		_act("pick_high", world.forest.trees[world.forest.nearest_fruit_index(pos, REACH)].pos, world.forest.last_harvest_item)
-	if result == "done":
-		$HUD.show_message(Msg.HARVEST_MESSAGES.done % world.forest.last_harvest_wait)
-		return
-	$HUD.show_message(Msg.HARVEST_MESSAGES[result] if Msg.HARVEST_MESSAGES.has(result) else _fruit_message(result))
-
-# Q: 井戸か池のそばなら、エンジンポンプでまとめて水をやるか、ジョウロに汲む。
-# そうでなければ、足元の区画の野菜か 2m 以内の木に、ジョウロで水をやる(1L で 1 か所)
-func _water() -> void:
-	var f := world.forest
-	var g := world.garden
-	var t := world.tools
-	var pos := player_pos()
-	var source: String = world.water_source(pos)
-	var pump_result := ""
-	if source != "":
-		pump_result = world.pump(pos)
-		if pump_result == "pumped":
-			var n: Array = world.last_pumped
-			var place := words.source_name(source)
-			var left := "池の水 %d%%・" % world.pond.water if source == "pond" else ""
-			_act("machine", source_spot(source, pos), "pump")
-			$HUD.show_message("エンジンポンプで%sの水をまいた(区画 %d・木 %d に水やり。%sガソリン -%s・残り %s)" % [place, n[0], n[1], left, words.gas_text(t.gas_needed("pump")), words.gas_text(t.gas)], 5.0)
-			return
-		var fill: String = world.fill_can(pos)
-		if fill == "filled":
-			_act("draw", source_spot(source, pos))
-			var note := "。ポンプはガソリンがなくて動かない" if pump_result == "no_gas" else ""
-			$HUD.show_message("%sの水をジョウロに汲んだ(%d/%dL)%s" % [words.source_name(source), t.can_water, t.can_size(), note])
-			return
-		if Msg.FILL_MESSAGES.has(fill) and g.crop_at(pos).is_empty() and f.nearest_index(pos, REACH, "") < 0:
-			$HUD.show_message(Msg.PUMP_MESSAGES.get(pump_result, Msg.FILL_MESSAGES[fill]))
-			return
-	# 足元の区画の野菜を先に。今日もう水をあげていれば、近くの木を見る
-	var crop: String = world.water_plot(pos)
-	if crop == "watered":
-		_act("water", g.crop_at(pos).pos)
-		$HUD.show_message("%sに水をあげた(ジョウロ 残り %d/%dL。水をやった日は1日ぶん、やらない日は半日ぶん育つ)" % [g.CROPS[g.crop_at(pos).kind].name, t.can_water, t.can_size()])
-		return
-	if crop == "can_empty":
-		$HUD.show_message(can_empty_text(), 5.0)
-		return
-	# 足元 2m 以内の木に水をあげる
-	var result: String = world.water_tree(pos, REACH)
-	if crop != "none" and result != "watered":
-		$HUD.show_message("もう収穫できる(E)" if crop == "ripe" else "この区画には今日もう水をあげた")
-		return
-	if result == "can_empty":
-		$HUD.show_message(can_empty_text(), 5.0)
-		return
-	# 足元に何もない井戸か池のそば: なぜ何もしなかったかを知らせる
-	if result == "none" and source != "":
-		if pump_result == "nothing" or (pump_result == "no_pump" and t.can_full()):
-			$HUD.show_message("まわりに水のいる木や区画がない(ジョウロは満杯 %dL)" % t.can_size() if t.can_full() else "まわりに水のいる木や区画がない")
-			return
-		if pump_result == "no_gas":
-			$HUD.show_message("エンジンポンプのガソリンがない(市場で買える)。ジョウロは満杯(%dL)" % t.can_size())
-			return
-		if Msg.PUMP_MESSAGES.has(pump_result):
-			$HUD.show_message(Msg.PUMP_MESSAGES[pump_result])
-			return
-	var msg: String = Msg.WATER_MESSAGES[result]
-	if result == "watered":
-		var i: int = f.nearest_index(pos, REACH, "")
-		msg = msg % [f.SPECIES[f.trees[i].species].name, f.WATER_BONUS_YEARS, t.can_water, t.can_size()]
-		_act("water", f.trees[i].pos)
-	$HUD.show_message(msg)
-
-# ジョウロが空のときの文言(汲める場所を添える)
-func can_empty_text() -> String:
-	var where := "井戸か池" if world.well.is_dug() and world.pond.is_dug() else ("井戸" if world.well.is_dug() else ("池" if world.pond.is_dug() else ""))
-	if world.river.exists():
-		where = "川" if where == "" else where + "か川"
-	if where == "":
-		return "ジョウロが空(I で井戸を掘ると汲める。雨の日は畑にも木にも降る)"
-	return "ジョウロが空(%sのそばで Q を押して汲む)" % where
-
 # 直前に伐った道具の文言
 func cutter_text() -> String:
 	var t := world.tools
 	if t.last_machine == "chainsaw":
 		return "チェーンソー。ガソリン -%s・残り %s" % [words.gas_text(t.gas_needed("chainsaw")), words.gas_text(t.gas)]
 	return "斧。今日あと%d本" % t.axe_left()
-
-# I: 井戸の場所を決める / 掘る
-func _well_action() -> void:
-	var front: Vector2 = player_pos() + $Player.facing() * HIVE_FRONT if $Player.has_method("facing") else player_pos()
-	var result: String = world.well_action(player_pos(), front)
-	var msg: String = Msg.WELL_MESSAGES[result]
-	if result == "placed":
-		msg = msg % world.well.DIG_DAYS
-	$HUD.show_message(msg, 5.0)
-	if result == "dug" or result == "finished":
-		_act("dig", world.well.site)
-
-# O: 石臼を置く / 挽く。選んでいる野菜が穀物なら、それを先に挽く
-func _mill_action() -> void:
-	var m := world.mill
-	var front: Vector2 = player_pos() + $Player.facing() * HIVE_FRONT if $Player.has_method("facing") else player_pos()
-	var result: String = world.mill_action(player_pos(), front, selected_crop)
-	match result:
-		"ground":
-			var g: String = m.last_ground.keys()[0]
-			_act("grind", m.site)
-			var helper: String = $Family.mill_helper() if has_node("Family") else ""
-			var together := ""
-			if helper != "":
-				$Family.play_action(helper, "grind", m.site)
-				together = "。%sと 2 人で回している" % world.family.member(helper).name
-			$HUD.show_message("%sを%dkg挽いた(%s %dkg。手で今日あと%dkg%s)" % [world.garden.CROPS[g].name, int(m.last_ground[g]), m.FLOURS[g].name, int(m.flour[g]), m.hand_left(), together])
-		"engine":
-			var parts := PackedStringArray()
-			for g in m.last_ground:
-				parts.append("%s %dkg" % [m.FLOURS[g].name, int(m.last_ground[g])])
-			_act("machine", m.site, "mill")
-			$HUD.show_message("製粉機で挽いた(%s。ガソリン -%s・残り %s)" % ["・".join(parts), words.gas_text(world.tools.gas_needed("mill")), words.gas_text(world.tools.gas)], 5.0)
-		"placed":
-			_act("build", m.site)
-			$HUD.show_message(Msg.MILL_MESSAGES.placed, 5.0)
-		"tired":
-			$HUD.show_message(Msg.MILL_MESSAGES.tired % m.hand_limit(), 5.0)
-		_:
-			$HUD.show_message(Msg.MILL_MESSAGES[result], 5.0)
 
 # 足元の野菜を抜く。なければ 2m 以内の木を伐る(育った木は丸太になる。種は戻らない。
 # 達成済みのクエストは戻らない)。木もなければ、作業を始める前の小屋・池の場所を取り消す
@@ -1280,9 +1029,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_B:
 			_toggle_shop()
 		KEY_E:
-			_harvest()
+			field_work.harvest()
 		KEY_Q:
-			_water()
+			water_work.water()
 		KEY_Z:
 			_remove()
 		KEY_H:
@@ -1303,13 +1052,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_M:
 			_next_sound_level()
 		KEY_F:
-			_toggle_plot()
+			field_work.toggle_plot()
 		KEY_P:
-			_pond_action()
+			water_work.pond()
 		KEY_I:
-			_well_action()
+			water_work.well()
 		KEY_O:
-			_mill_action()
+			field_work.mill()
 		KEY_MINUS:
 			compost_work.act()  # 堆肥場を置く / 抜いた草を積む・堆肥を取り出す(2026-12-03)
 		KEY_0:
@@ -1465,3 +1214,22 @@ static func compass(to: Vector2) -> String:
 # HUD とテストが Main から呼ぶので残す(中身は morning_news)
 func daily_message(id: String) -> String:
 	return morning_news.daily_message(id)
+
+# テストが Main から呼ぶので残す(中身は field_work と water_work)
+func _sow(pos: Vector2) -> void:
+	field_work.sow(pos)
+
+func _harvest() -> void:
+	field_work.harvest()
+
+func _toggle_plot() -> void:
+	field_work.toggle_plot()
+
+func _mill_action() -> void:
+	field_work.mill()
+
+func _water() -> void:
+	water_work.water()
+
+func _pond_action() -> void:
+	water_work.pond()
