@@ -21,6 +21,7 @@ const ShiitakeWork = preload("res://view/main/ShiitakeWork.gd")
 const FriendsWork = preload("res://view/main/FriendsWork.gd")
 const CompostWork = preload("res://view/main/CompostWork.gd")
 const StatusLines = preload("res://view/main/StatusLines.gd")
+const Words = preload("res://view/main/Words.gd")
 const GiftsView = preload("res://view/3d/GiftsView3D.gd")
 const CompostView = preload("res://view/3d/CompostView3D.gd")
 const REACH := 2.0    # 足元 2m 以内
@@ -31,26 +32,15 @@ const GUIDE_CHECK_SECONDS := 0.5     # ヒントを見直す間隔
 const HIVE_FRONT := 1.2              # 巣箱を置く場所(体の前、m)。足元に置くと当たり判定に埋まる
 const SHOVEL_GAP := 0.35             # 雪かきの動きを次に始められるまでの間(秒)
 const SOUND_LEVELS := [0.0, 0.3, 0.6, 1.0]        # M で切り替える音量
-const SOUND_LEVEL_NAMES := ["消す", "小", "中", "大"]
 const TREE_FALL_SOUND_DELAY := 0.45  # 斧を振ってから、木が倒れる音を出すまで(秒)。木が倒れきる時に「どさっ」が合う
-
-const SEASON_NAMES := {"spring": "春", "summer": "夏", "autumn": "秋", "winter": "冬"}
-const FORM_NAMES := {"seed": "種", "sapling": "苗木"}
 
 var world := GameWorld.new()
 var selected_species := "birch"
 var selected_form := "seed"   # V で種 ⇄ 苗木
 var selected_crop := "radish" # 4〜8 で選ぶ。区画の上で SPACE を押すとまく
 
-const TOOL_NAMES := {"big_can": "10Lのジョウロ(1杯で10か所)", "pump": "エンジンポンプ(井戸・池・川からまとめて水やり)",
-	"chainsaw": "チェーンソー(何本でも伐れる)", "splitter": "薪割り機(薪を一度に割る)",
-	"quern": "石臼(穀物を挽いて粉にする)", "mill": "製粉機(石臼のそばで穀物を一度に挽く)"}
-const MACHINE_NAMES := {"pump": "エンジンポンプ", "chainsaw": "チェーンソー", "splitter": "薪割り機", "mill": "製粉機"}
-const FURNITURE_NAMES := {"shelf": "保存食の棚", "rocking_chair": "揺り椅子", "rug": "じゅうたん", "lamp": "ランプ", "clock": "掛け時計"}
-
 # 野菜の組を選ぶキー(押すたびに、その組のうちこの土地で育つ次の野菜。HUD の並びもこの順)
 const CROP_KEYS := {KEY_4: "root", KEY_5: "imo", KEY_6: "fruit", KEY_7: "leaf", KEY_8: "bean", KEY_9: "aroma"}
-const CROP_GROUP_NAMES := {"root": "根菜", "imo": "いも", "fruit": "実もの", "leaf": "葉もの", "bean": "豆・穀物", "aroma": "香味"}
 
 var _season_timer := 0.0
 var _fell_pending := {}      # Z を 1 回押して確認中の木(Forest.trees の要素)
@@ -69,6 +59,7 @@ var tree_memorials := TreeMemorials.new(self)
 var shiitake_work := ShiitakeWork.new(self)  # 原木シイタケ(2026-11-26)
 var friends_work := FriendsWork.new(self)    # 生き物と仲良くなったときの良いこと(2026-12-03)
 var compost_work := CompostWork.new(self)    # 堆肥場(抜いた草を堆肥にする。2026-12-03)
+var words := Words.new(self)                 # 品や道具の名前と単位(2026-12-29)
 var status_lines := StatusLines.new(self)    # 左上と持ち物に出す行の文言(2026-12-29)
 
 func _ready() -> void:
@@ -138,16 +129,6 @@ func _on_profile_chosen(player_name: String, sex: String) -> void:
 func _apply_profile_look() -> void:
 	if $Player.has_method("set_sex"):
 		$Player.set_sex(world.profile.sex)
-
-# 言葉の中の呼びかけを置き換える。{呼} は訪問者なら「○○さん、」、配偶者なら「○○、」。{親} は子どもの「お母さん、」「お父さん、」。
-# 名前・性別を決めていなければ消す
-func with_call(text: String, speaker := "visitor") -> String:
-	var p := world.profile
-	var address := ""
-	if p.chosen:
-		address = ("%s、" % p.name) if speaker == "spouse" else ("%sさん、" % p.name)
-	var parent: String = p.parent_word() + "、" if p.chosen and p.parent_word() != "" else ""
-	return text.replace("{呼}", address).replace("{親}", parent)
 
 # ── 土地のある都道府県(ゲームのはじめに一度だけ選ぶ) ──
 func open_region_picker() -> void:
@@ -317,7 +298,7 @@ func _check_new_day() -> void:
 	if own_drops > 0:
 		lines.append("育った木の根元に種が落ちている(%dか所)" % own_drops)
 	if not world.wilds.last_drops.is_empty():
-		lines.append("外の林で%sの種が落ちている(今日だけ。境界の外の木の根元)" % _names_of(world.wilds.last_drops))
+		lines.append("外の林で%sの種が落ちている(今日だけ。境界の外の木の根元)" % words._names_of(world.wilds.last_drops))
 	for sp in f.last_failed:
 		lines.append("%sの種 %d粒は芽が出なかった" % [f.SPECIES[sp].name, f.last_failed[sp]])
 	var g := world.garden
@@ -348,7 +329,7 @@ func _check_new_day() -> void:
 	if world.snow.last_fell:
 		lines.append("雪かきの道が雪で埋まった")
 	if not world.market.last_delivered.is_empty():
-		lines.append("冬に注文した春の種が届いた(%s)" % orders_text(world.market.last_delivered))
+		lines.append("冬に注文した春の種が届いた(%s)" % words.orders_text(world.market.last_delivered))
 	$HUD.show_message("\n".join(PackedStringArray(lines)), 15.0 if notice != "" else 10.0)
 
 # ゆうべ荒らされた区画の知らせ(Pests.last_damage の 1 件)
@@ -409,10 +390,10 @@ func _feeder_action() -> void:
 	match world.feeder_action(pos, front, selected_crop):
 		"placed":
 			_act("build", fd.last_fed.pos)
-			$HUD.show_message(local_text("鳥の餌台を立てた(丸太 -%d本)。L で白樺の種を%d粒置くと鳥が来る(秋と冬)。畑の野菜を置くと、生き物と仲良くなれる" % [fd.LOG_COST, fd.FEED_SEEDS]), 6.0)
+			$HUD.show_message(words.local_text("鳥の餌台を立てた(丸太 -%d本)。L で白樺の種を%d粒置くと鳥が来る(秋と冬)。畑の野菜を置くと、生き物と仲良くなれる" % [fd.LOG_COST, fd.FEED_SEEDS]), 6.0)
 		"fed":
 			_act("feed", fd.last_fed.pos)
-			$HUD.show_message(local_text("餌台に白樺の種を置いた(-%d粒)。少し離れて待つと鳥が来る(餌は翌日まで残る)" % fd.FEED_SEEDS) + _friend_gain_text(), 6.0)
+			$HUD.show_message(words.local_text("餌台に白樺の種を置いた(-%d粒)。少し離れて待つと鳥が来る(餌は翌日まで残る)" % fd.FEED_SEEDS) + _friend_gain_text(), 6.0)
 		"offered":
 			_act("feed", fd.last_fed.pos)
 			$HUD.show_message("餌台の根元に%sを%dkg置いた。夜のあいだに生き物が食べに来る" % [world.garden.CROPS[fd.last_offered].name, fd.OFFER_KG] + _friend_gain_text(), 6.0)
@@ -421,7 +402,7 @@ func _feeder_action() -> void:
 		"not_season":
 			$HUD.show_message("置く野菜がない(鳥の餌の種を置くのは秋と冬。春と夏は、収穫した野菜を%dkg置ける)" % fd.OFFER_KG, 5.0)
 		"no_seed":
-			$HUD.show_message(local_text("白樺の種が%d粒いる(今 %d粒。白樺の根元に落ちるのを拾うか、市場で買える)。収穫した野菜があれば、それを置ける" % [fd.FEED_SEEDS, int(world.forest.seeds[fd.feed_species()])]), 5.0)
+			$HUD.show_message(words.local_text("白樺の種が%d粒いる(今 %d粒。白樺の根元に落ちるのを拾うか、市場で買える)。収穫した野菜があれば、それを置ける" % [fd.FEED_SEEDS, int(world.forest.seeds[fd.feed_species()])]), 5.0)
 		"no_wood":
 			$HUD.show_message("丸太が%d本いる(市場で買うか、育った木を Z で伐る)" % fd.LOG_COST)
 		"too_many":
@@ -530,23 +511,6 @@ func compost_line() -> String:
 func shiitake_line() -> String:
 	return shiitake_work.line()
 
-# 決まった文言の木の名前を、その土地の木に置き換える(県を選ぶ前は今までの文言のまま)。
-# 白樺の種 → 餌台に置く種(その土地の広葉樹)、シベリア杉 → 家族の木、家族の杉 → ガジュマルなら家族の木
-func local_text(text: String) -> String:
-	var f := world.forest
-	var wind: String = f.wind_seed()
-	if wind != "birch":
-		var sp: Dictionary = f.SPECIES[wind]
-		text = text.replace("白樺は樹齢15年から", "%sは樹齢%d年から" % [sp.name, int(sp.wood_age)])
-		text = text.replace("白樺の種", sp.name + "の種").replace("白樺の根元", sp.name + "の根元")
-	text = text.replace("{養蜂家}", world.visitors.name_of("fyodor"))  # 訪問者の名前は地方で決まる(2026-11-26)
-	var family: String = world.quests.family_tree()
-	if family != "cedar":
-		text = text.replace("シベリア杉", f.SPECIES[family].name)
-		if family != "sugi":
-			text = text.replace("家族の杉", "家族の木")
-	return text
-
 # C: 近くの訪問者に話しかける。いなければ近くの家族に
 func _talk() -> void:
 	var near_visitor: bool = has_node("Visitor") and world.visitors.is_here() and $Visitor.can_talk(player_pos())
@@ -625,12 +589,6 @@ func near_action() -> Array:
 		return [KEY_X, "剪定"]
 	return []
 
-# 向きの文言(画面の上が北)
-static func compass(to: Vector2) -> String:
-	const NAMES := ["東", "南東", "南", "南西", "西", "北西", "北", "北東"]
-	var i: int = posmod(roundi(to.angle() / (TAU / NAMES.size())), NAMES.size())
-	return NAMES[i]
-
 # はじめて来た生き物を知らせる(3D だけ。2D には姿がない)。ほかの知らせを消さないよう、出ていないときに見る
 func check_wildlife() -> void:
 	if not has_node("Wildlife") or $HUD.is_message_visible():
@@ -665,7 +623,7 @@ func _fruit_message(result: String) -> String:
 		"not_season":
 			var seasons := PackedStringArray()
 			for s in fruit.seasons:
-				seasons.append(SEASON_NAMES[s])
+				seasons.append(Msg.SEASON_NAMES[s])
 			return "%sが実るのは%s" % [fruit_name, "・".join(seasons)]
 	return "%sはまだ実らない(樹齢%d年から)" % [fruit_name, int(fruit.age)]
 
@@ -686,15 +644,6 @@ func daily_message(id: String) -> String:
 func is_snow_day(season: String) -> bool:
 	return season == "winter" and world.forest.snowy_winter()
 
-# その土地のクエストの文言(家族の木は土地で変わる)
-func quest_text(id: String) -> Dictionary:
-	var t: Dictionary = Msg.QUEST_TEXTS[id].duplicate()
-	for k in t:
-		t[k] = local_text(t[k])
-	return t
-
-const CABIN_STAGE_NAMES := {"foundation": "基礎", "walls": "壁", "roof": "屋根"}
-
 # プレイヤーの足元(m)
 func player_pos() -> Vector2:
 	return $Player.ground_pos()
@@ -709,7 +658,7 @@ func _next_sound_level() -> void:
 	world.sound_level = posmod(world.sound_level - 1, SOUND_LEVELS.size())
 	_apply_sound_level()
 	world.save_game()
-	$HUD.show_message("音量: %s" % SOUND_LEVEL_NAMES[world.sound_level])
+	$HUD.show_message("音量: %s" % Msg.SOUND_LEVEL_NAMES[world.sound_level])
 
 func _apply_sound_level() -> void:
 	var v: float = SOUND_LEVELS[world.sound_level]
@@ -747,7 +696,7 @@ func _on_plant_tree(pos: Vector2) -> void:
 			$HUD.show_message("冬は地面が凍っていて植えられない(白樺の種だけは雪の上にまける)", 5.0)
 			return
 	if not world.forest.add_tree(pos, selected_species, selected_form):
-		$HUD.show_message("%sの%sがない(市場で買える)" % [world.forest.SPECIES[selected_species].name, FORM_NAMES[selected_form]])
+		$HUD.show_message("%sの%sがない(市場で買える)" % [world.forest.SPECIES[selected_species].name, Msg.FORM_NAMES[selected_form]])
 		return
 	_act("plant", pos)
 	if selected_form == "seed":
@@ -759,7 +708,7 @@ func _on_plant_tree(pos: Vector2) -> void:
 func _select_next_in(group: String) -> void:
 	var order: Array = world.forest.plantable_in(group)
 	if order.is_empty():
-		$HUD.show_message("この土地で育つ%sは、まだない" % GROUP_NAMES[group])
+		$HUD.show_message("この土地で育つ%sは、まだない" % Msg.GROUP_NAMES[group])
 		return
 	var i: int = order.find(selected_species)
 	selected_species = order[(i + 1) % order.size()] if i >= 0 else order[0]
@@ -769,8 +718,6 @@ func _select_next_in(group: String) -> void:
 func _select_next_fruit() -> void:
 	_select_next_in("fruit")
 
-const GROUP_NAMES := {"broadleaf": "広葉樹", "fruit": "果樹", "conifer": "針葉樹"}
-
 # 県を決めたあと: 選んでいる木がこの土地で育たなければ、育つ広葉樹に選び直す
 func _fit_selection() -> void:
 	if world.forest.grows_here(selected_species):
@@ -779,10 +726,6 @@ func _fit_selection() -> void:
 	if not list.is_empty():
 		selected_species = list[0]
 		selected_form = "seed"
-
-# 選んでいる植えるもの(HUD 用)。例: 「白樺の種」
-func selected_name() -> String:
-	return world.forest.SPECIES[selected_species].name + "の" + FORM_NAMES[selected_form]
 
 # ── 小屋 ──────────────────────────────────────────────────
 # H: まだ場所がなければ足元に決める。決まっていれば今日の作業をする。
@@ -824,9 +767,9 @@ func _cabin_action() -> void:
 		_act("build", c.site)
 	match result:
 		"worked":
-			$HUD.show_message("%sの作業をした(丸太 -%d本)。続きは明日" % [CABIN_STAGE_NAMES[s.id], s.logs_per_day], 5.0)
+			$HUD.show_message("%sの作業をした(丸太 -%d本)。続きは明日" % [Msg.CABIN_STAGE_NAMES[s.id], s.logs_per_day], 5.0)
 		"stage_done":
-			$HUD.show_message("%sができた(丸太 -%d本)。明日から%s" % [CABIN_STAGE_NAMES[s.id], s.logs_per_day, CABIN_STAGE_NAMES[c.current_stage().id]], 5.0)
+			$HUD.show_message("%sができた(丸太 -%d本)。明日から%s" % [Msg.CABIN_STAGE_NAMES[s.id], s.logs_per_day, Msg.CABIN_STAGE_NAMES[c.current_stage().id]], 5.0)
 		"finished":
 			$HUD.show_message("小屋が建った。南のドアから入れる。窓辺で苗づくり(トマト か きゅうり [6] を選んで H)、ストーブで料理、ベッドで日記", 8.0)
 		"far":
@@ -846,7 +789,7 @@ func _split_wood() -> void:
 		"split":
 			if world.tools.last_machine == "splitter":
 				_act("machine", world.cabin.chop_pos(), "splitter")
-				$HUD.show_message("薪割り機で割った(薪 +%d回分で %d回分。ガソリン -%s・残り %s)" % [k.firewood - before, k.firewood, gas_text(world.tools.gas_needed("splitter")), gas_text(world.tools.gas)], 5.0)
+				$HUD.show_message("薪割り機で割った(薪 +%d回分で %d回分。ガソリン -%s・残り %s)" % [k.firewood - before, k.firewood, words.gas_text(world.tools.gas_needed("splitter")), words.gas_text(world.tools.gas)], 5.0)
 				return
 			_act("chop", world.cabin.chop_pos())
 			var warm := "。体が温まって、いつもの倍割れる" if k.has_effect("warm") else ""
@@ -881,10 +824,6 @@ func _seedling_action(pos: Vector2) -> void:
 		"no_seed":
 			$HUD.show_message("%sがない(市場で買える)" % crop.seed_name)
 
-# 「トマト 10kg」のような材料の文言
-func _amount_text(item: String, n: int) -> String:
-	return "%s %d%s" % [produce_name(item), n, produce_unit(item)]
-
 # ── 小屋の増築と揺り椅子 ────────────────────────────────────────
 func _ext_total_days() -> int:
 	var n := 0
@@ -901,9 +840,9 @@ func _extension_work(pos: Vector2) -> void:
 		_act("build", c.ext_rect().get_center())
 	match result:
 		"worked":
-			$HUD.show_message("増築の%sの作業をした(丸太 -%d本)。続きは明日" % [CABIN_STAGE_NAMES[s.id], s.logs_per_day], 5.0)
+			$HUD.show_message("増築の%sの作業をした(丸太 -%d本)。続きは明日" % [Msg.CABIN_STAGE_NAMES[s.id], s.logs_per_day], 5.0)
 		"stage_done":
-			$HUD.show_message("増築の%sができた(丸太 -%d本)。明日から%s" % [CABIN_STAGE_NAMES[s.id], s.logs_per_day, CABIN_STAGE_NAMES[c.ext_current_stage().id]], 5.0)
+			$HUD.show_message("増築の%sができた(丸太 -%d本)。明日から%s" % [Msg.CABIN_STAGE_NAMES[s.id], s.logs_per_day, Msg.CABIN_STAGE_NAMES[c.ext_current_stage().id]], 5.0)
 		"finished":
 			$HUD.show_message("増築ができた。小屋の中から西の部屋に入れる。かまどで2つ目の鍋が使え、西の窓辺にも鉢を置ける(%d鉢まで)。家具は市場で買える" % world.seedlings.max_pots(), 9.0)
 		"inside":
@@ -912,18 +851,6 @@ func _extension_work(pos: Vector2) -> void:
 			$HUD.show_message("今日の増築の作業はもう済んだ(1日1回)")
 		"no_wood":
 			$HUD.show_message("丸太が足りない(%d本 必要。市場で買うか、育った木を Z で伐る)" % s.logs_per_day, 5.0)
-
-# 樹種の名前を「・」でつなぐ。例: 「ブナ・ミズナラ」
-func _names_of(species: Array) -> String:
-	return "・".join(PackedStringArray(species.map(func(sp): return world.forest.SPECIES[sp].name)))
-
-static func _bullets(items: PackedStringArray, empty_text: String) -> PackedStringArray:
-	var out := PackedStringArray()
-	for item in items:
-		out.append("・" + item)
-	if out.is_empty():
-		out.append("・" + empty_text)
-	return out
 
 # ── 池 ────────────────────────────────────────────────────
 func _pond_action() -> void:
@@ -935,10 +862,6 @@ func _pond_action() -> void:
 		world.save_game()
 		_check_quests(Msg.POND_MESSAGES[result])
 
-# 水の出どころ(GameWorld.water_source)の名前
-func source_name(source: String) -> String:
-	return {"well": "井戸", "river": "川"}.get(source, "池")
-
 # 水の出どころへ向く場所(人物の動き用)。川は足元の近くの川の中
 func source_spot(source: String, pos: Vector2) -> Vector2:
 	match source:
@@ -949,14 +872,6 @@ func source_spot(source: String, pos: Vector2) -> Vector2:
 	return world.land.pond
 
 # ── 畑の野菜 ────────────────────────────────────────────────
-# まける季節の文言(土地の気候で変わる)。例: 「春・秋」
-func crop_seasons(kind: String) -> String:
-	var names := PackedStringArray()
-	for s in ["spring", "summer", "autumn", "winter"]:
-		if world.garden.can_sow_in(kind, s):
-			names.append(SEASON_NAMES[s])
-	return "・".join(names)
-
 func _sow(pos: Vector2) -> void:
 	var g := world.garden
 	var crop: Dictionary = g.CROPS[selected_crop]
@@ -982,82 +897,18 @@ func _sow(pos: Vector2) -> void:
 		"occupied":
 			$HUD.show_message("この区画にはもう%sが育っている" % g.CROPS[g.crop_at(pos).kind].name)
 		"not_season":
-			$HUD.show_message("%sをまけるのは%s(今は%s)" % [crop.name, crop_seasons(selected_crop), SEASON_NAMES[world.forest.season]])
+			$HUD.show_message("%sをまけるのは%s(今は%s)" % [crop.name, words.crop_seasons(selected_crop), Msg.SEASON_NAMES[world.forest.season]])
 		"no_seed":
 			$HUD.show_message("%sがない(市場で買える)" % crop.seed_name)
-
-# n 個ごとに折り返して並べる(市場の画面と重ならない幅にするため)
-static func _rows(parts: PackedStringArray, n: int) -> String:
-	var rows := PackedStringArray()
-	for i in range(0, parts.size(), n):
-		rows.append("  ".join(parts.slice(i, i + n)))
-	return "\n    ".join(rows)
-
-# HUD に出す、持っている野菜の種
-# 「ラディッシュ 3・にんじん 2」
-func orders_text(orders: Dictionary) -> String:
-	var parts := PackedStringArray()
-	for kind in orders:
-		parts.append("%s %d" % [world.garden.CROPS[kind].name, int(orders[kind])])
-	return "・".join(parts)
 
 # 4〜9: 押すたびに、その組のうちこの土地で育つ次の野菜を選ぶ
 func _select_next_crop(group: String) -> void:
 	var order: Array = world.garden.crops_in(group)
 	if order.is_empty():
-		$HUD.show_message("この土地で育つ%sは、まだない" % CROP_GROUP_NAMES[group])
+		$HUD.show_message("この土地で育つ%sは、まだない" % Msg.CROP_GROUP_NAMES[group])
 		return
 	var i: int = order.find(selected_crop)
 	selected_crop = order[(i + 1) % order.size()] if i >= 0 else order[0]
-
-func produce_name(item: String) -> String:
-	if item == world.visitors.FIREWOOD:
-		return "薪"
-	if item.begins_with("seed_"):
-		return world.forest.SPECIES[item.trim_prefix("seed_")].name + "の種"
-	if world.forest.FRUITS.has(item):
-		return world.forest.SPECIES[item].name
-	if item == "honey":
-		return "はちみつ"
-	if item == "shiitake":
-		return "シイタケ"
-	if item.begins_with("seedling_"):
-		return world.garden.CROPS[item.trim_prefix("seedling_")].name + "の苗"
-	if world.kitchen.RECIPES.has(item):
-		return world.kitchen.RECIPES[item].name
-	if item.begins_with("flour_"):
-		return world.mill.FLOURS[item.trim_prefix("flour_")].name
-	return world.garden.CROPS[item].name
-
-func produce_unit(item: String) -> String:
-	if item == world.visitors.FIREWOOD:
-		return "回分"
-	if item.begins_with("seed_"):
-		return "粒"
-	if world.forest.FRUITS.has(item):
-		return world.forest.FRUITS[item].unit
-	if world.kitchen.RECIPES.has(item):
-		return world.kitchen.RECIPES[item].unit
-	if item == "shiitake":
-		return "個"
-	return "鉢" if item.begins_with("seedling_") else "kg"
-
-func produce_count(item: String) -> int:
-	if item.begins_with("seed_"):
-		return int(world.forest.seeds.get(item.trim_prefix("seed_"), 0))
-	if world.forest.FRUITS.has(item):
-		return int(world.forest.produce[item])
-	if item == "honey":
-		return int(world.bees.stock.honey)
-	if item == "shiitake":
-		return int(world.shiitake.stock.shiitake)
-	if item.begins_with("seedling_"):
-		return int(world.seedlings.ready[item.trim_prefix("seedling_")])
-	if world.kitchen.RECIPES.has(item):
-		return int(world.kitchen.stock[item])
-	if item.begins_with("flour_"):
-		return int(world.mill.flour[item.trim_prefix("flour_")])
-	return int(world.garden.produce[item])
 
 # 右の画面の見出し
 func shop_title() -> String:
@@ -1206,10 +1057,10 @@ func _check_quests(prefix := "") -> void:
 	elif not done.is_empty():
 		var names := PackedStringArray()
 		for id in done:
-			names.append(quest_text(id).name)
+			names.append(words.quest_text(id).name)
 		var left := PackedStringArray()
 		for id in q.remaining():
-			left.append(quest_text(id).short)
+			left.append(words.quest_text(id).short)
 		lines.append("達成: %s(%d/%d。残り: %s)" % ["・".join(names), q.done.size(), q.QUESTS.size(), "・".join(left)])
 	for m in reached:
 		lines.append(milestone_text(m))
@@ -1221,11 +1072,6 @@ func _check_quests(prefix := "") -> void:
 # 「家族の杉が樹齢10年になった」のような、木の節目の文言
 func milestone_text(m: Dictionary) -> String:
 	return "木の節目: いちばん年上の%sが樹齢%d年になった" % [world.forest.SPECIES[m.species].name, m.age]
-
-func _creature_name(id: String) -> String:
-	if world.wildlife.SPECIES.has(id):
-		return world.wildlife.SPECIES[id].name
-	return world.pond.CREATURES[id].name
 
 func _harvest() -> void:
 	var g := world.garden
@@ -1299,16 +1145,16 @@ func _water() -> void:
 		pump_result = world.pump(pos)
 		if pump_result == "pumped":
 			var n: Array = world.last_pumped
-			var place := source_name(source)
+			var place := words.source_name(source)
 			var left := "池の水 %d%%・" % world.pond.water if source == "pond" else ""
 			_act("machine", source_spot(source, pos), "pump")
-			$HUD.show_message("エンジンポンプで%sの水をまいた(区画 %d・木 %d に水やり。%sガソリン -%s・残り %s)" % [place, n[0], n[1], left, gas_text(t.gas_needed("pump")), gas_text(t.gas)], 5.0)
+			$HUD.show_message("エンジンポンプで%sの水をまいた(区画 %d・木 %d に水やり。%sガソリン -%s・残り %s)" % [place, n[0], n[1], left, words.gas_text(t.gas_needed("pump")), words.gas_text(t.gas)], 5.0)
 			return
 		var fill: String = world.fill_can(pos)
 		if fill == "filled":
 			_act("draw", source_spot(source, pos))
 			var note := "。ポンプはガソリンがなくて動かない" if pump_result == "no_gas" else ""
-			$HUD.show_message("%sの水をジョウロに汲んだ(%d/%dL)%s" % [source_name(source), t.can_water, t.can_size(), note])
+			$HUD.show_message("%sの水をジョウロに汲んだ(%d/%dL)%s" % [words.source_name(source), t.can_water, t.can_size(), note])
 			return
 		if Msg.FILL_MESSAGES.has(fill) and g.crop_at(pos).is_empty() and f.nearest_index(pos, REACH, "") < 0:
 			$HUD.show_message(Msg.PUMP_MESSAGES.get(pump_result, Msg.FILL_MESSAGES[fill]))
@@ -1357,15 +1203,11 @@ func can_empty_text() -> String:
 		return "ジョウロが空(I で井戸を掘ると汲める。雨の日は畑にも木にも降る)"
 	return "ジョウロが空(%sのそばで Q を押して汲む)" % where
 
-# ガソリンの量の文言(0.1L 単位の整数 → 「4.5L」)
-func gas_text(n: int) -> String:
-	return "%.1fL" % (n / 10.0)
-
 # 直前に伐った道具の文言
 func cutter_text() -> String:
 	var t := world.tools
 	if t.last_machine == "chainsaw":
-		return "チェーンソー。ガソリン -%s・残り %s" % [gas_text(t.gas_needed("chainsaw")), gas_text(t.gas)]
+		return "チェーンソー。ガソリン -%s・残り %s" % [words.gas_text(t.gas_needed("chainsaw")), words.gas_text(t.gas)]
 	return "斧。今日あと%d本" % t.axe_left()
 
 # I: 井戸の場所を決める / 掘る
@@ -1399,7 +1241,7 @@ func _mill_action() -> void:
 			for g in m.last_ground:
 				parts.append("%s %dkg" % [m.FLOURS[g].name, int(m.last_ground[g])])
 			_act("machine", m.site, "mill")
-			$HUD.show_message("製粉機で挽いた(%s。ガソリン -%s・残り %s)" % ["・".join(parts), gas_text(world.tools.gas_needed("mill")), gas_text(world.tools.gas)], 5.0)
+			$HUD.show_message("製粉機で挽いた(%s。ガソリン -%s・残り %s)" % ["・".join(parts), words.gas_text(world.tools.gas_needed("mill")), words.gas_text(world.tools.gas)], 5.0)
 		"placed":
 			_act("build", m.site)
 			$HUD.show_message(Msg.MILL_MESSAGES.placed, 5.0)
@@ -1653,3 +1495,34 @@ func group_keys_text(group: String, with_group := true) -> String:
 
 func crop_keys_text() -> String:
 	return status_lines.crop_keys_text()
+
+# HUD とテストが Main から呼ぶので残す(中身は words)。view/main/ の部品は main.words を直接使う
+func produce_name(item: String) -> String:
+	return words.produce_name(item)
+
+func produce_unit(item: String) -> String:
+	return words.produce_unit(item)
+
+func produce_count(item: String) -> int:
+	return words.produce_count(item)
+
+func selected_name() -> String:
+	return words.selected_name()
+
+func orders_text(orders: Dictionary) -> String:
+	return words.orders_text(orders)
+
+func _creature_name(id: String) -> String:
+	return words._creature_name(id)
+
+func quest_text(id: String) -> Dictionary:
+	return words.quest_text(id)
+
+func local_text(text: String) -> String:
+	return words.local_text(text)
+
+func with_call(text: String, speaker := "visitor") -> String:
+	return words.with_call(text, speaker)
+
+static func compass(to: Vector2) -> String:
+	return Words.compass(to)

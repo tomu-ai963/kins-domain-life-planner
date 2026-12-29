@@ -39,7 +39,7 @@ func kitchen_rows() -> Array:
 			continue
 		var r: Dictionary = k.RECIPES[id]
 		rows.append({"id": "cook_" + id, "text": "仕込む: %s(%s → %d%s・%d日)持っている %d%s" % [
-			r.name, main._amount_text(r.input, r.amount), r.output, r.unit, r.days, k.input_count(id), main.produce_unit(r.input),
+			r.name, main.words._amount_text(r.input, r.amount), r.output, r.unit, r.days, k.input_count(id), main.words.produce_unit(r.input),
 		], "column": 0, "page": _cook_page_of(id)})
 	var where: String = POT_NAMES[k.active]
 	if k.is_empty():
@@ -76,7 +76,7 @@ func _kitchen_action(id: String) -> void:
 			"busy":
 				hud.show_message("%sは使っている(受け取ってから次を仕込む)" % POT_NAMES[k.active])
 			"no_input":
-				hud.show_message("%sが足りない(%d%s 必要)" % [main.produce_name(r.input), r.amount, main.produce_unit(r.input)])
+				hud.show_message("%sが足りない(%d%s 必要)" % [main.words.produce_name(r.input), r.amount, main.words.produce_unit(r.input)])
 			"no_wood":
 				hud.show_message("薪がない(小屋の東の薪割り台で、H で丸太を割る)", 5.0)
 	hud.refresh_shop()
@@ -104,11 +104,11 @@ func _open_table() -> void:
 func table_rows() -> Array:
 	var k := world.kitchen
 	var rows := []
-	var held: Array = k.RECIPES.keys().filter(func(id): return main.produce_count(id) > 0)
+	var held: Array = k.RECIPES.keys().filter(func(id): return main.words.produce_count(id) > 0)
 	if not held.is_empty():
 		rows.append(_cook_page_row("食べる", func(p): return held.filter(func(id): return _cook_page_of(id) == p).size()))
 	for id in k.RECIPES:
-		var n := main.produce_count(id)
+		var n := main.words.produce_count(id)
 		if n > 0:
 			var r: Dictionary = k.RECIPES[id]
 			var verb := "今日は食べた" if id in k.eaten_today() else "食べる"
@@ -262,10 +262,10 @@ func diary_text() -> String:
 	if not traces.is_empty():
 		todo.append("巣箱でムクドリの跡を見つけた(%s)" % "・".join(PackedStringArray(traces)))
 	lines.append("今日")
-	lines.append_array(main._bullets(todo, "やり残したことはない"))
+	lines.append_array(main.words._bullets(todo, "やり残したことはない"))
 	lines.append("")
 	lines.append("明日")
-	lines.append_array(main._bullets(_tomorrow_lines(), "ゆっくりできそう"))
+	lines.append_array(main.words._bullets(_tomorrow_lines(), "ゆっくりできそう"))
 	lines.append("")
 	lines.append("H / Esc / Enter で起きる")
 	return "\n".join(lines)
@@ -283,7 +283,7 @@ func _tomorrow_lines() -> PackedStringArray:
 		lines.append("%sの霜が近い(霜に弱い野菜は早めに収穫を)" % g.frost_date_text())
 	var wild_drops: Array = world.wilds.dropping_on(world.forest.day_number() + 1)
 	if not wild_drops.is_empty():
-		lines.append("外の林で%sの種が落ちる日(その日だけ拾える)" % main._names_of(wild_drops))
+		lines.append("外の林で%sの種が落ちる日(その日だけ拾える)" % main.words._names_of(wild_drops))
 	if plan.frost > 0:
 		lines.append("明日の霜で枯れる区画: %d(実っていれば今日のうちに収穫を)" % plan.frost)
 	if plan.ripe > 0:

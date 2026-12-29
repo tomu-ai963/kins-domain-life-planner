@@ -15,6 +15,7 @@ const FamilyPicker = preload("res://view/FamilyPicker.gd")
 const FamilyNames = preload("res://view/FamilyNames.gd")
 const ProfilePicker = preload("res://view/ProfilePicker.gd")
 const TreeMemorial = preload("res://view/TreeMemorial.gd")
+const Msg = preload("res://view/main/Messages.gd")
 const MESSAGE_SECONDS := 3.0
 const DIARY_FADE_SECONDS := 0.6
 const TOUCH_STATUS_SECONDS := 0.25  # タッチのときに左上の文字を更新する間隔
@@ -419,7 +420,7 @@ func status_text() -> String:
 # いつも見たいこと
 func _status_lines() -> PackedStringArray:
 	var dt: Dictionary = _main.world.time.now_local()  # 検証で日付を進めたときも、その日付を出す
-	var season_jp: String = _main.SEASON_NAMES[_trees.season]
+	var season_jp: String = Msg.SEASON_NAMES[_trees.season]
 	var offset := ""
 	if _trees.time_offset_years > 0.0:
 		offset = "  (+%d年後をプレビュー中)" % int(_trees.time_offset_years)
@@ -499,7 +500,7 @@ func _touch_lines() -> PackedStringArray:
 	var dt: Dictionary = _main.world.time.now_local()
 	var clock = _main.world.clock
 	var first := "%d/%d %s %s  %s₽  丸太 %d本" % [
-		dt.month, dt.day, clock.time_text(), _main.SEASON_NAMES[_trees.season],
+		dt.month, dt.day, clock.time_text(), Msg.SEASON_NAMES[_trees.season],
 		_money_text(_main.world.market.money), int(_main.world.cabin.materials.log),
 	]
 	if _trees.time_offset_years > 0.0:

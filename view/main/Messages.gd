@@ -235,3 +235,16 @@ const PUMP_MESSAGES := {
 	"frozen": "池が凍っていてポンプが使えない(井戸なら冬も使える)",
 	"low": "池の水が足りなくてポンプが使えない(雨でたまる)",
 }
+
+# ── 名前の表(id → 画面に出す名前) ──
+const SEASON_NAMES := {"spring": "春", "summer": "夏", "autumn": "秋", "winter": "冬"}
+const FORM_NAMES := {"seed": "種", "sapling": "苗木"}
+const GROUP_NAMES := {"broadleaf": "広葉樹", "fruit": "果樹", "conifer": "針葉樹"}
+const CROP_GROUP_NAMES := {"root": "根菜", "imo": "いも", "fruit": "実もの", "leaf": "葉もの", "bean": "豆・穀物", "aroma": "香味"}
+const TOOL_NAMES := {"big_can": "10Lのジョウロ(1杯で10か所)", "pump": "エンジンポンプ(井戸・池・川からまとめて水やり)",
+	"chainsaw": "チェーンソー(何本でも伐れる)", "splitter": "薪割り機(薪を一度に割る)",
+	"quern": "石臼(穀物を挽いて粉にする)", "mill": "製粉機(石臼のそばで穀物を一度に挽く)"}
+const MACHINE_NAMES := {"pump": "エンジンポンプ", "chainsaw": "チェーンソー", "splitter": "薪割り機", "mill": "製粉機"}
+const FURNITURE_NAMES := {"shelf": "保存食の棚", "rocking_chair": "揺り椅子", "rug": "じゅうたん", "lamp": "ランプ", "clock": "掛け時計"}
+const CABIN_STAGE_NAMES := {"foundation": "基礎", "walls": "壁", "roof": "屋根"}
+const SOUND_LEVEL_NAMES := ["消す", "小", "中", "大"]

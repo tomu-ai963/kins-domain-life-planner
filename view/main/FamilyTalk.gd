@@ -136,13 +136,13 @@ func family_chat(id: String) -> String:
 			lines = FAMILY_CHILD
 		else:
 			lines = FAMILY_CHILD_TEEN
-	return main.with_call(lines[f.line_index(id) % lines.size()], m.role)
+	return main.words.with_call(lines[f.line_index(id) % lines.size()], m.role)
 
 # 贈り物の名前: 「ブリヌイ 3枚」「白樺の種 2つ」
 func family_gift_text(g: Dictionary) -> String:
 	if g.type == "tree_seed":
 		return "%sの種 %dつ" % [world.forest.SPECIES[g.species].name, int(g.count)]
-	return main._amount_text(g.item, int(g.count))
+	return main.words._amount_text(g.item, int(g.count))
 
 # 一緒に作業しているあいだの言葉。今の進み具合(残りの区画・苗・挽ける量など)と、してくれることを話す
 func task_chat(id: String, kind: String) -> String:
@@ -184,7 +184,7 @@ func task_chat(id: String, kind: String) -> String:
 			var missing: Array = world.quests.guide_missing()
 			if not missing.is_empty() and found < f.EXPLORE_SPOTS:
 				said += "
-まだ見てない%sにも会いたいな。" % main._creature_name(missing[0])
+まだ見てない%sにも会いたいな。" % main.words._creature_name(missing[0])
 			return said + "
 (ついてきて、近くの生き物を教えてくれる)"
 		"seeds":
@@ -220,11 +220,11 @@ func _talk_family(id: String) -> void:
 	main.get_node("Family").greet(id)
 	# 一緒に作業しているあいだは、その作業の話をする(いつもの言葉の代わり。2026-11-30 とむ)
 	var kind: String = main.get_node("Family").invite_of(id)
-	var said_now: String = main.with_call(task_chat(id, kind), m.role) if kind != "" else family_chat(id)
+	var said_now: String = main.words.with_call(task_chat(id, kind), m.role) if kind != "" else family_chat(id)
 	var text := "「%s」" % said_now
 	if result == "gift":
 		var gift := family_gift_text(f.last_gift)
-		var said: String = main.with_call((FAMILY_GIFT_SPOUSE if m.role == "spouse" else FAMILY_GIFT_CHILD) % gift, m.role)
+		var said: String = main.words.with_call((FAMILY_GIFT_SPOUSE if m.role == "spouse" else FAMILY_GIFT_CHILD) % gift, m.role)
 		text = "「%s」\n(%sをもらった)" % [said, gift]
 		if kind != "":
 			text = "「%s」
@@ -262,7 +262,7 @@ func _family_action(action: String) -> void:
 		main._close_shop()
 		var bye: String = "えー、もうおしまい?
 わかった、また今度ね!" if m.role == "child" else "うん、また今度にしよう。"
-		hud.show_message("%s「%s」" % [m.name, main.with_call(bye, m.role)], 5.0)
+		hud.show_message("%s「%s」" % [m.name, main.words.with_call(bye, m.role)], 5.0)
 		return
 	var kind := action.trim_prefix("invite_")
 	if m.is_empty() or not FAMILY_INVITES.has(kind):
@@ -313,10 +313,10 @@ func _family_action(action: String) -> void:
 				line = "うん! いっぱい見つけるね!"
 				var missing: Array = world.quests.guide_missing()
 				if not missing.is_empty():
-					line += "\nまだ見てない%sに会いたいな。" % main._creature_name(missing[0])
+					line += "\nまだ見てない%sに会いたいな。" % main.words._creature_name(missing[0])
 				line += "\n(ついてきて、近くの生き物を教えてくれる)"
 				if not missing.is_empty():
-					line += "\n(図鑑のヒント: %s)" % main.local_text(Msg.GUIDE_HINTS[missing[0]])
+					line += "\n(図鑑のヒント: %s)" % main.words.local_text(Msg.GUIDE_HINTS[missing[0]])
 			"seeds":
 				main.get_node("Family").start_invite(id, "seeds")
 				line = "外の林だね! 一緒に拾おう!\n(ついてきて、近くに落ちている種を拾ってくれる)"
@@ -333,14 +333,14 @@ func _family_action(action: String) -> void:
 				main.get_node("Family").start_invite(id, "mill")
 				line = "いいよ、二人で回そう。\n(石臼のそばで待っている。今日手で挽ける量 %dkg → %dkg)" % [before, world.mill.hand_limit()]
 	main._close_shop()
-	hud.show_message("%s「%s」" % [m.name, main.with_call(line, m.role)], 6.0)
+	hud.show_message("%s「%s」" % [m.name, main.words.with_call(line, m.role)], 6.0)
 
 # 子どもが生き物を見つけて教えてくれた(生き物探し。2026-11-18)。今日はじめての種類なら仲良し度が上がる
 func _on_family_spotted(id: String, creature: String) -> void:
 	var m: Dictionary = world.family.member(id)
 	var gain: int = world.family.spot_creature(creature)
 	var note: String = "\n(生き物との仲良し度 +%d → %d)" % [gain, world.pests.friendship] if gain > 0 else ""
-	hud.show_message("%s「あそこ! %sがいるよ!」%s" % [m.get("name", ""), main._creature_name(creature), note], 5.0)
+	hud.show_message("%s「あそこ! %sがいるよ!」%s" % [m.get("name", ""), main.words._creature_name(creature), note], 5.0)
 
 # 一緒に田植えしている家族が、近くの空いた田んぼに 1 人 1 つ苗を植える(苗は自分の持ち物から。2026-11-18)。知らせの文言を返す
 func _family_rice(done: Vector2) -> String:

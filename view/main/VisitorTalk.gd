@@ -114,7 +114,7 @@ func reward_text(r: Dictionary) -> String:
 		"seedling":
 			return "%sの苗 %d鉢" % [world.garden.CROPS[r.kind].name, r.count]
 		"item":
-			return main._amount_text(r.item, r.count)
+			return main.words._amount_text(r.item, r.count)
 		"firewood":
 			return "薪 %d回分" % r.count
 	return "%s₽" % hud._money_text(int(r.amount))
@@ -142,7 +142,7 @@ func neighbors_line() -> String:
 	var parts := PackedStringArray()
 	for who in v.ORDER:
 		parts.append("%s %s" % [v.name_of(who), v.LEVEL_NAMES[v.level_of(who)]])
-	return main._rows(parts, 2)
+	return main.words._rows(parts, 2)
 
 # 訪問者の言葉
 func visitor_text() -> String:
@@ -159,13 +159,13 @@ func visitor_text() -> String:
 		var item: String = v.visit.item
 		if item == v.FIREWOOD:
 			return VISITOR_FIREWOOD[who] % ["%d回分" % v.visit.amount, reward_text(v.visit.reward)]
-		return VISITOR_REQUESTS[who] % [main.produce_name(item), "%d%s" % [v.visit.amount, main.produce_unit(item)], reward_text(v.visit.reward)]
+		return VISITOR_REQUESTS[who] % [main.words.produce_name(item), "%d%s" % [v.visit.amount, main.words.produce_unit(item)], reward_text(v.visit.reward)]
 	var lines: Array = visitor_chat_lines(who)
 	var line: String = lines[int(v.visit.line) % lines.size()]
 	if line == "{tomorrow}":
 		var rainy: bool = world.tomorrow_rain()
 		return "明日は降りそうですよ。\n水やりは休めますね。" if rainy else "明日は降らなそうです。\n畑の水やりを忘れずに。"
-	return main.with_call(line)
+	return main.words.with_call(line)
 
 func visitor_rows() -> Array:
 	var v := world.visitors
@@ -179,7 +179,7 @@ func visitor_rows() -> Array:
 	elif v.has_request():
 		var item: String = v.visit.item
 		var have: int = v.have(item)
-		rows.append({"id": "give", "text": "渡す(%s 持っている)" % main._amount_text(item, have), "column": 0})
+		rows.append({"id": "give", "text": "渡す(%s 持っている)" % main.words._amount_text(item, have), "column": 0})
 		rows.append({"id": "close", "text": "今はいい(C / Esc)", "column": 0})
 	else:
 		rows.append({"id": "chat_end", "text": "またね(C / Esc)", "column": 0})
@@ -207,7 +207,7 @@ func _visitor_action(id: String) -> void:
 	var item: String = v.visit.item
 	if v.give() == "given":
 		main._sfx("coin")
-		hud.show_message(_with_level_up("%s(%sをもらった)" % [main.with_call(VISITOR_THANKS[who]), reward_text(v.last_reward)]), 6.0)
+		hud.show_message(_with_level_up("%s(%sをもらった)" % [main.words.with_call(VISITOR_THANKS[who]), reward_text(v.last_reward)]), 6.0)
 		main._close_shop()
 		main._act("pick", main.get_node("Visitor").ground_pos(), item)
 		return
@@ -215,7 +215,7 @@ func _visitor_action(id: String) -> void:
 	var ripe := "。畑に収穫できるものがある" if world.garden.crops.any(func(c): return c.kind == item and world.garden.is_ripe(c)) else ""
 	if item == v.FIREWOOD:
 		ripe = "。小屋の東の薪割り台で H を押すと割れる"
-	hud.show_message("%sがあと%d%s足りない%s" % [main.produce_name(item), need, main.produce_unit(item), ripe], 5.0)
+	hud.show_message("%sがあと%d%s足りない%s" % [main.words.produce_name(item), need, main.words.produce_unit(item), ripe], 5.0)
 
 # 文言のあとに、親しくなった知らせを足す
 func _with_level_up(text: String) -> String:
@@ -238,4 +238,4 @@ func visitor_line() -> String:
 	if main.get_node("Visitor").can_talk(main.player_pos()):
 		return "%s(C で話す)" % person
 	var to: Vector2 = main.get_node("Visitor").ground_pos() - main.player_pos()
-	return "%sが来ている・%s(%sへ%dm)" % [person, errand, main.compass(to), ceili(to.length())]
+	return "%sが来ている・%s(%sへ%dm)" % [person, errand, main.words.compass(to), ceili(to.length())]

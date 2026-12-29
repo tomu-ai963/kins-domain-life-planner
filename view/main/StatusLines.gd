@@ -51,7 +51,7 @@ func hint_text() -> String:
 		return ""
 	if id == "winter" and not world.forest.snowy_winter():
 		return Msg.MILD_WINTER_TEXT if world.region.has_frost() else Msg.WARM_WINTER_TEXT
-	return main.local_text(Msg.GUIDE_TEXTS[id])
+	return main.words.local_text(Msg.GUIDE_TEXTS[id])
 
 # HUD に出す、小屋の 1 行
 func cabin_line() -> String:
@@ -61,7 +61,7 @@ func cabin_line() -> String:
 	if c.ext_building():
 		var es: Dictionary = c.ext_current_stage()
 		var ext_today := "今日の作業は済んだ" if c.ext_last_worked == world.forest.today() else "西の外から H・丸太%d本" % es.logs_per_day
-		return "小屋の増築: %s %d/%d日(%s)" % [main.CABIN_STAGE_NAMES[es.id], c.ext_days_done, es.days, ext_today]
+		return "小屋の増築: %s %d/%d日(%s)" % [Msg.CABIN_STAGE_NAMES[es.id], c.ext_days_done, es.days, ext_today]
 	if c.is_complete():
 		var sl := world.seedlings
 		if sl.pots.is_empty():
@@ -71,7 +71,7 @@ func cabin_line() -> String:
 		return "小屋: 苗 %d/%d鉢 あと%d日(%s)" % [sl.pots.size(), sl.max_pots(), left, todo]
 	var s: Dictionary = c.current_stage()
 	var today := "今日の作業は済んだ" if c.worked_today() else "H で作業・丸太%d本" % s.logs_per_day
-	return "小屋: %s %d/%d日(%s)" % [main.CABIN_STAGE_NAMES[s.id], c.days_done, s.days, today]
+	return "小屋: %s %d/%d日(%s)" % [Msg.CABIN_STAGE_NAMES[s.id], c.days_done, s.days, today]
 
 # HUD に出すクエストの 1 行
 func quest_line() -> String:
@@ -80,7 +80,7 @@ func quest_line() -> String:
 		return "愛の空間: 図鑑 %d/%d・木の節目 %d/%d%s" % [q.guide_seen().size(), q.guide_ids().size(), q.milestones.size(), q.milestone_total(), _next_goal_text()]
 	# まだのうち、いちばん前のものを詳しく。ほかは名前だけ
 	var id: String = q.current_id()
-	var t: Dictionary = main.quest_text(id)
+	var t: Dictionary = main.words.quest_text(id)
 	var p: Array = q.progress(id)
 	var count := ""
 	if t.unit != "":
@@ -88,7 +88,7 @@ func quest_line() -> String:
 	var others := PackedStringArray()
 	for other in q.remaining():
 		if other != id:
-			others.append(main.quest_text(other).short)
+			others.append(main.words.quest_text(other).short)
 	var rest := "・ほかに %s" % "・".join(others) if not others.is_empty() else ""
 	return "クエスト %d/%d 済: %s%s(%s)%s" % [q.done.size(), q.QUESTS.size(), t.name, count, t.hint, rest]
 
@@ -97,7 +97,7 @@ func _next_goal_text() -> String:
 	var q := world.quests
 	var missing: Array = q.guide_missing()
 	if not missing.is_empty():
-		return "(次: %s・%s)" % [main._creature_name(missing[0]), main.local_text(Msg.GUIDE_HINTS[missing[0]])]
+		return "(次: %s・%s)" % [main.words._creature_name(missing[0]), main.words.local_text(Msg.GUIDE_HINTS[missing[0]])]
 	var m: Dictionary = q.next_milestone()
 	if not m.is_empty():
 		return "(次の節目: %s 樹齢%d年まで あと%d日)" % [world.forest.SPECIES[m.species].name, m.age, m.days]
@@ -123,11 +123,11 @@ func pond_beside_line() -> String:
 	if source == "" or source == "pond_frozen" or source == "pond_empty":
 		return ""
 	var t := world.tools
-	var place := main.source_name(source)
+	var place := main.words.source_name(source)
 	var dry: Array = world.dry_around_source(pos)
 	if t.can_run("pump") and dry[0] + dry[1] > 0 and (source != "pond" or world.pond.water >= world.pond.WATER_COST):
 		var cost := "池の水 -%d%%・" % world.pond.WATER_COST if source == "pond" else ""
-		return "%sのそば: Q でポンプ 区画 %d・木 %d にまとめて水やり(%sガソリン -%s)" % [place, dry[0], dry[1], cost, main.gas_text(t.gas_needed("pump"))]
+		return "%sのそば: Q でポンプ 区画 %d・木 %d にまとめて水やり(%sガソリン -%s)" % [place, dry[0], dry[1], cost, main.words.gas_text(t.gas_needed("pump"))]
 	if not t.can_full():
 		return "%sのそば: Q でジョウロに汲む(%d/%dL)" % [place, t.can_water, t.can_size()]
 	return ""
@@ -146,7 +146,7 @@ func mill_line() -> String:
 		return ""
 	if m.total_grain() <= 0:
 		return "石臼のそば: 挽く穀物がない"
-	var how := "製粉機で全部挽く(ガソリン -%s)" % main.gas_text(world.tools.gas_needed("mill")) if world.tools.can_run("mill") else "1kg挽く(手で今日あと%dkg)" % m.hand_left()
+	var how := "製粉機で全部挽く(ガソリン -%s)" % main.words.gas_text(world.tools.gas_needed("mill")) if world.tools.can_run("mill") else "1kg挽く(手で今日あと%dkg)" % m.hand_left()
 	return "石臼のそば: O で%s  穀物 %dkg" % [how, m.total_grain()]
 
 # HUD に出す、道具の 1 行。例: 「ジョウロ 3/5L  ガソリン 4.5L  斧: 今日あと2本」
@@ -154,7 +154,7 @@ func tools_line() -> String:
 	var t := world.tools
 	var parts := PackedStringArray(["ジョウロ %d/%dL" % [t.can_water, t.can_size()]])
 	if t.has_machine() or t.gas > 0:
-		parts.append("ガソリン %s" % main.gas_text(t.gas))
+		parts.append("ガソリン %s" % main.words.gas_text(t.gas))
 	if t.axe_left() < t.AXE_PER_DAY:
 		parts.append("斧: 今日あと%d本" % t.axe_left())
 	return "道具: " + "  ".join(parts)
@@ -224,8 +224,8 @@ func feeder_line() -> String:
 	if fd.fed_today(near):
 		return "餌台: 今日は餌を置いた" + birds + friend
 	if fd.is_fed(near):
-		return main.local_text("餌台: 餌が残っている(L で足す・白樺の種 %d粒)" % fd.FEED_SEEDS) + birds
-	return main.local_text("餌台: 餌がない(L で白樺の種を %d粒置く)" % fd.FEED_SEEDS)
+		return main.words.local_text("餌台: 餌が残っている(L で足す・白樺の種 %d粒)" % fd.FEED_SEEDS) + birds
+	return main.words.local_text("餌台: 餌がない(L で白樺の種を %d粒置く)" % fd.FEED_SEEDS)
 
 # 暗くて鳥が見えないときの、昼の様子(餌があるときだけ)。例: 「。昼のあいだにシジュウカラ 2羽が来ていた」
 # 冬は 17 時に暗くなるので、夕方からしか開けない人にも餌台の鳥が来ていることを知らせる
@@ -311,15 +311,15 @@ func selection_line() -> String:
 	if main.selected_crop in world.seedlings.SEEDLING_CROPS:
 		seedlings = "・苗 %d" % world.seedlings.ready[main.selected_crop]
 	return "植える: %s %d   畑にまく: %s 種 %d%s(%sにまける・%d日で育つ)" % [
-		main.selected_name(), stock[main.selected_species],
-		crop.name, world.garden.seeds[main.selected_crop], seedlings, main.crop_seasons(main.selected_crop), crop.grow_days,
+		main.words.selected_name(), stock[main.selected_species],
+		crop.name, world.garden.seeds[main.selected_crop], seedlings, main.words.crop_seasons(main.selected_crop), crop.grow_days,
 	]
 
 # タッチの左上に出す短い選択(レビュー M3)。例: 「植える: 白樺の種 270・ラディッシュの種 0」
 func selection_short_line() -> String:
 	var stock: Dictionary = world.forest.saplings if main.selected_form == "sapling" else world.forest.seeds
 	var crop: Dictionary = world.garden.CROPS[main.selected_crop]
-	return "植える: %s %d・%sの種 %d" % [main.selected_name(), stock[main.selected_species], crop.name, world.garden.seeds[main.selected_crop]]
+	return "植える: %s %d・%sの種 %d" % [main.words.selected_name(), stock[main.selected_species], crop.name, world.garden.seeds[main.selected_crop]]
 
 # ── 持ち物と操作説明の行 ─────────────────────────────────────
 # 持ち物の見出しのあとに出す、自分の名前と性別
@@ -337,7 +337,7 @@ func crop_seeds_line() -> String:
 		for kind in g.CROPS:
 			if g.CROPS[kind].group == group and (g.grows_here(kind) or int(g.seeds[kind]) > 0):
 				parts.append("%s %d" % [g.CROPS[kind].name, g.seeds[kind]])
-	return main._rows(parts, 4)
+	return main.words._rows(parts, 4)
 
 # HUD に出す、育った苗の 1 行
 func seedlings_line() -> String:
@@ -348,28 +348,28 @@ func seedlings_line() -> String:
 func produce_line() -> String:
 	var parts := PackedStringArray()
 	for item in world.market.SELL_PRICES:
-		var n := main.produce_count(item)
+		var n := main.words.produce_count(item)
 		if n > 0 and not item.begins_with("seedling_") and not item.begins_with("seed_") and not world.kitchen.RECIPES.has(item):
-			parts.append(main._amount_text(item, n))
-	return main._rows(parts, 4) if not parts.is_empty() else "なし"
+			parts.append(main.words._amount_text(item, n))
+	return main.words._rows(parts, 4) if not parts.is_empty() else "なし"
 
 # HUD に出す、持っている保存食(名前が長いので 2 つごとに折り返す)
 func food_line() -> String:
 	var parts := PackedStringArray()
 	for id in world.kitchen.RECIPES:
-		var n := main.produce_count(id)
+		var n := main.words.produce_count(id)
 		if n > 0:
-			parts.append(main._amount_text(id, n))
-	return main._rows(parts, 2) if not parts.is_empty() else "なし"
+			parts.append(main.words._amount_text(id, n))
+	return main.words._rows(parts, 2) if not parts.is_empty() else "なし"
 
 # HUD に出す、見かけた生き物(土地と池)
 func creatures_line() -> String:
 	var q := world.quests
 	var names := PackedStringArray()
 	for id in q.guide_seen():
-		names.append(main._creature_name(id))
+		names.append(main.words._creature_name(id))
 	var head := "%d/%d" % [names.size(), q.guide_ids().size()]
-	return "%s  %s" % [head, main._rows(names, 6)] if not names.is_empty() else "%s  まだ見ていない" % head
+	return "%s  %s" % [head, main.words._rows(names, 6)] if not names.is_empty() else "%s  まだ見ていない" % head
 
 # 持ち物に出す、生き物との仲良し度
 func friendship_line() -> String:
@@ -396,9 +396,9 @@ func tools_owned_text() -> String:
 	var names := PackedStringArray(["%dLのジョウロ" % t.can_size(), "斧"])
 	for m in t.MACHINES:
 		if t.has(m):
-			names.append(main.MACHINE_NAMES[m])
+			names.append(Msg.MACHINE_NAMES[m])
 	var straw := "  わら %d束" % world.garden.straw if world.garden.straw > 0 else ""
-	return "・".join(names) + "  ガソリン %s(%sまで)" % [main.gas_text(t.gas), main.gas_text(t.MAX_GAS)] + straw + main.compost_work.stock_text() + main.shiitake_work.stock_text()
+	return "・".join(names) + "  ガソリン %s(%sまで)" % [main.words.gas_text(t.gas), main.words.gas_text(t.MAX_GAS)] + straw + main.compost_work.stock_text() + main.shiitake_work.stock_text()
 
 # 操作説明に出す、キーで選べる木。1 種類ならその名前、2 種類以上なら「広葉樹(白樺/コナラ)」。
 # with_group = false なら名前だけを / でつなぐ(果樹の行用)
@@ -410,12 +410,12 @@ func group_keys_text(group: String, with_group := true) -> String:
 		return "なし" if with_group else "この土地で育つものはまだない"
 	if names.size() == 1 or not with_group:
 		return "/".join(names)
-	return "%s(%s)" % [main.GROUP_NAMES[group], "/".join(names)]
+	return "%s(%s)" % [Msg.GROUP_NAMES[group], "/".join(names)]
 
 # 操作説明の、野菜の組のキー。例: 「[4]根菜 [5]いも …」
 func crop_keys_text() -> String:
 	var parts := PackedStringArray()
 	var keys := ["[4]", "[5]", "[6]", "[7]", "[8]", "[9]"]
 	for i in range(world.garden.GROUPS.size()):
-		parts.append(keys[i] + main.CROP_GROUP_NAMES[world.garden.GROUPS[i]])
+		parts.append(keys[i] + Msg.CROP_GROUP_NAMES[world.garden.GROUPS[i]])
 	return " ".join(parts) + "(押すたびに次の野菜)"

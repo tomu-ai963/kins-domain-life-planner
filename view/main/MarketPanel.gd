@@ -46,13 +46,13 @@ func _init(m: MainScript) -> void:
 # 市場の品の表示名。例: 「白樺の種(10粒)」「リンゴの苗木(樹齢3年)」「じゃがいもの種いも(春にまく)」「丸太(5本)」
 func good_name(g: Dictionary) -> String:
 	if g.form == "tool":
-		return main.TOOL_NAMES[g.species]
+		return Msg.TOOL_NAMES[g.species]
 	if g.form == "fuel":
-		return "ガソリン(%s・持っている %s)" % [main.gas_text(int(g.amount)), main.gas_text(world.tools.gas)]
+		return "ガソリン(%s・持っている %s)" % [main.words.gas_text(int(g.amount)), main.words.gas_text(world.tools.gas)]
 	if g.form == "extension":
 		return "小屋の増築(西に1部屋・丸太%d本は別)" % world.cabin.ext_total_logs()
 	if g.form == "furniture":
-		return main.FURNITURE_NAMES[g.species]
+		return Msg.FURNITURE_NAMES[g.species]
 	if g.form == "material":
 		return "丸太(%d本)" % g.amount
 	if g.form == "straw":
@@ -62,7 +62,7 @@ func good_name(g: Dictionary) -> String:
 	if g.species == "tomato":
 		return "%s(小屋で苗にする)" % world.garden.CROPS.tomato.seed_name
 	if g.form == "crop_seed":
-		return "%s(%sにまく)" % [world.garden.CROPS[g.species].seed_name, main.crop_seasons(g.species)]
+		return "%s(%sにまく)" % [world.garden.CROPS[g.species].seed_name, main.words.crop_seasons(g.species)]
 	var sp: Dictionary = world.forest.SPECIES[g.species]
 	if g.form == "sapling":
 		return "%sの苗木(樹齢%d年)" % [sp.name, int(sp.sapling_age)]
@@ -89,7 +89,7 @@ func market_rows() -> Array:
 		rows.append({"id": g.id, "text": label, "column": 0, "page": page})
 		if g.form == "crop_seed" and g.species in ordering:
 			rows.append(_order_row(g.species, page))
-	if selling != "" and main.produce_count(selling) <= 0:
+	if selling != "" and main.words.produce_count(selling) <= 0:
 		selling = ""  # 売る品がなくなった
 	if selling != "":
 		rows.append_array(_count_rows())
@@ -99,21 +99,21 @@ func market_rows() -> Array:
 	rows.append({"id": "page_sell", "text": "売る品: %s(押すと次: %s %d種類)" % [SELL_PAGES[_sell_page], SELL_PAGES[sell_next], _held_kinds(sell_next)], "column": 1})
 	for item in m.SELL_PRICES:
 		# 野菜は持っているものだけ並べる(行が多くなりすぎないように)
-		var n := main.produce_count(item)
+		var n := main.words.produce_count(item)
 		if (item == "apple" and world.forest.grows_here("apple")) or n > 0:
-			var dear := "(%s)" % main.SEASON_NAMES[world.forest.season] if m.price_rate(item, world.forest.season) > 1.0 else ""
-			rows.append({"id": "sell_" + item, "text": "売る: %s %d%s × %d₽%s" % [main.produce_name(item), n, main.produce_unit(item), m.sell_price(item), dear], "column": 1, "page": _sell_page_of(item)})
+			var dear := "(%s)" % Msg.SEASON_NAMES[world.forest.season] if m.price_rate(item, world.forest.season) > 1.0 else ""
+			rows.append({"id": "sell_" + item, "text": "売る: %s %d%s × %d₽%s" % [main.words.produce_name(item), n, main.words.produce_unit(item), m.sell_price(item), dear], "column": 1, "page": _sell_page_of(item)})
 	rows.append({"id": "close", "text": "閉じる(B / Esc)", "column": 1})
 	return rows
 
 # 売る数を選ぶ行(売る列)。いちばん上が決める行で、数を変えると金額も変わる。数は品の単位で数える(kg・個・瓶・粒・鉢)
 func _count_rows() -> Array:
-	var have: int = main.produce_count(selling)
+	var have: int = main.words.produce_count(selling)
 	sell_count = clampi(sell_count, 1, have)
-	var unit: String = main.produce_unit(selling)
+	var unit: String = main.words.produce_unit(selling)
 	var price: int = world.market.sell_price(selling)
 	var rows := [
-		{"id": "count_sell", "text": "売る: %s %d%s(+%d₽)" % [main.produce_name(selling), sell_count, unit, sell_count * price], "column": 1},
+		{"id": "count_sell", "text": "売る: %s %d%s(+%d₽)" % [main.words.produce_name(selling), sell_count, unit, sell_count * price], "column": 1},
 		{"id": "count_up", "text": "1%s増やす(持っている %d%s・1%s %d₽)" % [unit, have, unit, unit, price], "column": 1},
 		{"id": "count_down", "text": "1%s減らす" % unit, "column": 1},
 	]
@@ -127,7 +127,7 @@ func _count_rows() -> Array:
 
 # 売る数を選ぶ行を押したとき
 func _count_action(id: String) -> void:
-	var have: int = main.produce_count(selling)
+	var have: int = main.words.produce_count(selling)
 	match id:
 		"count_up":
 			sell_count += 1
@@ -150,11 +150,11 @@ func _count_action(id: String) -> void:
 			var income: int = world.market.sell(item, n)
 			main._sfx("coin" if income > 0 else "click")
 			if income > 0:
-				var left: int = main.produce_count(item)
-				var rest := "(残り %d%s)" % [left, main.produce_unit(item)] if left > 0 else ""
-				hud.show_message("%sを%d%s売った(+%d₽)%s" % [main.produce_name(item), n, main.produce_unit(item), income, rest])
+				var left: int = main.words.produce_count(item)
+				var rest := "(残り %d%s)" % [left, main.words.produce_unit(item)] if left > 0 else ""
+				hud.show_message("%sを%d%s売った(+%d₽)%s" % [main.words.produce_name(item), n, main.words.produce_unit(item), income, rest])
 			else:
-				hud.show_message("売る%sがない" % main.produce_name(item))
+				hud.show_message("売る%sがない" % main.words.produce_name(item))
 			selling = ""
 			_focus_once = "page_sell"
 			world.save_game()
@@ -208,7 +208,7 @@ func _sell_page_of(item: String) -> int:
 func _held_kinds(page: int) -> int:
 	var n := 0
 	for item in world.market.SELL_PRICES:
-		if _sell_page_of(item) == page and main.produce_count(item) > 0:
+		if _sell_page_of(item) == page and main.words.produce_count(item) > 0:
 			n += 1
 	return n
 
@@ -239,11 +239,11 @@ func _market_action(id: String) -> void:
 		# 売る列を、数を選ぶ行に変える(売るのは「売る: ○○ N個」を押したとき)
 		var item := id.trim_prefix("sell_")
 		main._sfx("click")
-		if main.produce_count(item) <= 0:
-			hud.show_message("売る%sがない" % main.produce_name(item))
+		if main.words.produce_count(item) <= 0:
+			hud.show_message("売る%sがない" % main.words.produce_name(item))
 			return
 		selling = item
-		sell_count = main.produce_count(item)
+		sell_count = main.words.produce_count(item)
 		_focus_once = "count_sell"
 		hud.refresh_shop()
 		return
@@ -255,13 +255,13 @@ func _market_action(id: String) -> void:
 		if bought and g.form == "extension":
 			hud.show_message("小屋の増築を頼んだ(-%d₽)。窓ガラスとかまどが届いて、西に杭が立った。西の外から H で建てる(丸太%d本・%d日)" % [g.price, world.cabin.ext_total_logs(), main._ext_total_days()], 8.0)
 		elif bought and g.form == "furniture":
-			hud.show_message("%sを買って、増築した部屋に置いた(-%d₽)" % [main.FURNITURE_NAMES[g.species], g.price], 5.0)
+			hud.show_message("%sを買って、増築した部屋に置いた(-%d₽)" % [Msg.FURNITURE_NAMES[g.species], g.price], 5.0)
 		elif bought and g.form == "tool":
-			hud.show_message("%sを買った(-%d₽)。%s" % [main.TOOL_NAMES[g.species], g.price, Msg.TOOL_BOUGHT[g.species]], 6.0)
+			hud.show_message("%sを買った(-%d₽)。%s" % [Msg.TOOL_NAMES[g.species], g.price, Msg.TOOL_BOUGHT[g.species]], 6.0)
 		elif bought and g.form == "spawn":
 			hud.show_message("シイタケの種駒を1袋買った(-%d₽・持っている %d袋)。自分で伐ったコナラかクヌギの丸太を持って、育った木の枝の下で 0 を押すと、原木に打ち込んで置ける" % [g.price, world.shiitake.spawn], 7.0)
 		elif bought and g.form == "fuel":
-			hud.show_message("ガソリンを%s買った(-%d₽。持っている %s)" % [main.gas_text(int(g.amount)), g.price, main.gas_text(world.tools.gas)])
+			hud.show_message("ガソリンを%s買った(-%d₽。持っている %s)" % [main.words.gas_text(int(g.amount)), g.price, main.words.gas_text(world.tools.gas)])
 		elif bought:
 			hud.show_message("%sを買った(-%d₽)" % [good_name(g), g.price])
 		elif Msg.EXTENSION_MESSAGES.has(result):
