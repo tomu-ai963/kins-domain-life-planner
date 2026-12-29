@@ -3634,7 +3634,7 @@ func _test_fell_confirm() -> void:
 	var logs: int = cabin.materials.log
 	main._remove()
 	_check(f.trees.size() == n and hud._message.contains("もう一度 Z") and hud._message.contains("樹齢20年") and hud._message.contains("丸太2本"), "1 回目は伐らず、樹齢と採れる丸太を知らせる")
-	main._fell_deadline = 0.0
+	main.tree_work._fell_deadline = 0.0
 	main._remove()
 	_check(f.trees.size() == n and hud._message.contains("もう一度 Z"), "時間が過ぎていれば、もう一度確認する")
 	# 確認中に別の木の近くへ移ると、その木は伐らずに確認し直す
@@ -3706,7 +3706,7 @@ func _test_tree_memorial_view() -> void:
 	_check(w.memorials.record_for(tree).name == "長男の木" and player.is_physics_processing(), "やめると何も変わらない")
 	# 伐る前の確認に、記念樹と出る。伐っても歳時記には残る
 	tree.start_age = 20.0
-	main._fell_deadline = 0.0
+	main.tree_work._fell_deadline = 0.0
 	main._remove()
 	_check(hud._message.contains("もう一度 Z で伐る: 記念樹「長男の木」の白樺"), "伐る前の確認に記念樹の名前(%s)" % hud._message)
 	var axe_before: int = w.tools.axe_count

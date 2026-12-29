@@ -27,17 +27,16 @@ const FieldWork = preload("res://view/main/FieldWork.gd")
 const WaterWork = preload("res://view/main/WaterWork.gd")
 const CabinWork = preload("res://view/main/CabinWork.gd")
 const AnimalWork = preload("res://view/main/AnimalWork.gd")
+const TreeWork = preload("res://view/main/TreeWork.gd")
 const GiftsView = preload("res://view/3d/GiftsView3D.gd")
 const CompostView = preload("res://view/3d/CompostView3D.gd")
 const REACH := 2.0    # 足元 2m 以内
 const PICKUP_RADIUS := 1.2  # 落ちている種は、これだけ近づくと拾う
-const FELL_CONFIRM_SECONDS := 4.0  # 根付いた木は、この時間内にもう一度 Z を押すと伐れる
 const WILDLIFE_CHECK_SECONDS := 5.0  # はじめて来た生き物がいないか見る間隔
 const GUIDE_CHECK_SECONDS := 0.5     # ヒントを見直す間隔
 const HIVE_FRONT := 1.2              # 巣箱を置く場所(体の前、m)。足元に置くと当たり判定に埋まる
 const SHOVEL_GAP := 0.35             # 雪かきの動きを次に始められるまでの間(秒)
 const SOUND_LEVELS := [0.0, 0.3, 0.6, 1.0]        # M で切り替える音量
-const TREE_FALL_SOUND_DELAY := 0.45  # 斧を振ってから、木が倒れる音を出すまで(秒)。木が倒れきる時に「どさっ」が合う
 
 var world := GameWorld.new()
 var selected_species := "birch"
@@ -48,8 +47,6 @@ var selected_crop := "radish" # 4〜8 で選ぶ。区画の上で SPACE を押�
 const CROP_KEYS := {KEY_4: "root", KEY_5: "imo", KEY_6: "fruit", KEY_7: "leaf", KEY_8: "bean", KEY_9: "aroma"}
 
 var _season_timer := 0.0
-var _fell_pending := {}      # Z を 1 回押して確認中の木(Forest.trees の要素)
-var _fell_deadline := 0.0    # いつまでにもう一度押せば伐れるか(秒)
 var _panel := "market"       # 右の画面に出しているもの: market(市場) / kitchen(ストーブ) / family(家族と話す)
 var _wildlife_timer := 0.0
 var _guide_timer := 0.0
@@ -69,6 +66,7 @@ var field_work := FieldWork.new(self)        # まく・収穫・区画・石臼
 var water_work := WaterWork.new(self)        # 水やり・井戸・池(2026-12-29)
 var cabin_work := CabinWork.new(self)        # 小屋を建てる・薪割り・苗・増築(2026-12-29)
 var animal_work := AnimalWork.new(self)      # 蜂の巣箱・餌台・ムクドリの巣箱(2026-12-29)
+var tree_work := TreeWork.new(self)          # 植える・剪定・伐る(2026-12-29)
 var morning_news := MorningNews.new(self)    # 日付が変わったときの知らせ(2026-12-29)
 var status_lines := StatusLines.new(self)    # 左上と持ち物に出す行の文言(2026-12-29)
 
@@ -95,7 +93,7 @@ func _ready() -> void:
 	$HUD.family_names_closed.connect(func(): $Player.set_physics_process(true))
 	$HUD.tree_named.connect(tree_memorials._on_tree_named)
 	$HUD.tree_memorial_closed.connect(tree_memorials._on_closed)
-	$Player.plant_tree.connect(_on_plant_tree)
+	$Player.plant_tree.connect(tree_work.plant)
 	world.save_failed.connect(func(message: String): $HUD.show_message(message, 15.0))
 	_setup_3d_only()
 	world.load_game()
@@ -302,27 +300,6 @@ func _check_new_day() -> void:
 		return
 	$HUD.show_message("\n".join(morning_news.lines(id, notice)), 15.0 if notice != "" else 10.0)
 
-# X: 足元の果樹を剪定する
-func _prune() -> void:
-	var f := world.forest
-	var pos := player_pos()
-	var result: String = world.prune(pos, REACH)
-	var fruit_name: String = f.SPECIES[f.last_prune_item].name if f.last_prune_item != "" else ""
-	match result:
-		"pruned":
-			_act("prune", f.trees[f.nearest_fruit_index(pos, REACH)].pos)
-			$HUD.show_message("%sを剪定した。次の収穫が増える。切った枝は薪にした(薪 +%d回分)" % [fruit_name, world.PRUNE_FIRES], 6.0)
-		"none":
-			$HUD.show_message("近くに果樹がない(剪定できるのはリンゴ・サクランボ・スモモ・ナシ)")
-		"preview":
-			$HUD.show_message("未来のプレビュー中は剪定できない")
-		"not_season":
-			$HUD.show_message("剪定は、葉の落ちた冬にする")
-		"young":
-			$HUD.show_message("%sはまだ若いので、切らなくてよい(実りはじめてから)" % fruit_name)
-		"done":
-			$HUD.show_message("%sはこの冬もう剪定した" % fruit_name)
-
 # 左上に出す、そばの記念樹の 1 行(中身は tree_memorials)
 func memorial_line() -> String:
 	return tree_memorials.memorial_line()
@@ -462,38 +439,6 @@ func _apply_sound_level() -> void:
 func _act(kind: String, target = null, item := "") -> void:
 	if $Player.has_method("act"):
 		$Player.act(kind, target, item)
-
-func _on_plant_tree(pos: Vector2) -> void:
-	if $HUD.is_shop_open() or $HUD.is_diary_open() or $HUD.is_picker_open():
-		return
-	var problem: String = world.tree_spot_problem(pos)
-	if problem == "outside":
-		$HUD.show_message(Msg.TREE_SPOT_MESSAGES.outside)
-		return
-	# 菜園の区画の上では、木ではなく野菜をまく
-	if world.land.plot_at(pos) != null:
-		field_work.sow(pos)
-		return
-	if problem != "":
-		$HUD.show_message(Msg.TREE_SPOT_MESSAGES[problem])
-		return
-	if selected_form == "seed" and selected_species in world.forest.SAPLING_ONLY:
-		$HUD.show_message("%sは苗木から育てる(V で苗木に切り替える。市場で買える)" % world.forest.SPECIES[selected_species].name, 5.0)
-		return
-	match world.forest.plant_problem(selected_species, selected_form):
-		"not_here":
-			$HUD.show_message("%sは%sでは育たない(1・2・3 で、この土地で育つ木を選べる)" % [world.forest.SPECIES[selected_species].name, world.region.pref_name()], 5.0)
-			return
-		"frozen":
-			$HUD.show_message("冬は地面が凍っていて植えられない(白樺の種だけは雪の上にまける)", 5.0)
-			return
-	if not world.forest.add_tree(pos, selected_species, selected_form):
-		$HUD.show_message("%sの%sがない(市場で買える)" % [world.forest.SPECIES[selected_species].name, Msg.FORM_NAMES[selected_form]])
-		return
-	_act("plant", pos)
-	if selected_form == "seed":
-		$HUD.show_message("種をまいた。芽が出るかは明日分かる")
-	_check_quests()
 
 # 1・2・3: 押すたびに、その組(広葉樹・果樹・針葉樹)のうち、この土地で育つ次の木を選ぶ。
 # 苗木からしか育てない果樹なら、苗木に切り替える。その組に育つ木がなければ選び直さない
@@ -674,72 +619,6 @@ func _check_quests(prefix := "") -> void:
 func milestone_text(m: Dictionary) -> String:
 	return "木の節目: いちばん年上の%sが樹齢%d年になった" % [world.forest.SPECIES[m.species].name, m.age]
 
-# 直前に伐った道具の文言
-func cutter_text() -> String:
-	var t := world.tools
-	if t.last_machine == "chainsaw":
-		return "チェーンソー。ガソリン -%s・残り %s" % [words.gas_text(t.gas_needed("chainsaw")), words.gas_text(t.gas)]
-	return "斧。今日あと%d本" % t.axe_left()
-
-# 足元の野菜を抜く。なければ 2m 以内の木を伐る(育った木は丸太になる。種は戻らない。
-# 達成済みのクエストは戻らない)。木もなければ、作業を始める前の小屋・池の場所を取り消す
-func _remove() -> void:
-	var g := world.garden
-	var pos := player_pos()
-	var c: Dictionary = g.crop_at(pos)
-	if g.remove_at(pos):
-		_act("pull", c.pos)
-		$HUD.show_message("%sを抜いた(種は戻らない)" % g.CROPS[c.kind].name)
-		return
-	if _needs_fell_confirm(pos):
-		return
-	# 消える前に、倒れる形を作る(幹のある木だけ。苗木や種は抜く動き)
-	var nearest: int = world.forest.nearest_index(pos, REACH, "")
-	var felled: Dictionary = world.forest.trees[nearest] if nearest >= 0 else {}
-	if world.axe_tired_for(pos, REACH):
-		var saw := "(チェーンソーはガソリンがなくて動かない)" if world.tools.has("chainsaw") else "(チェーンソーなら何本でも伐れる。市場で買える)"
-		$HUD.show_message("今日はもう斧で%d本伐って、腕が上がらない。続きは明日%s" % [world.tools.AXE_PER_DAY, saw], 5.0)
-		return
-	var falls: bool = not felled.is_empty() and $Trees.has_method("start_fall") and $Trees.start_fall(felled, pos)
-	var had_box: bool = not felled.is_empty() and not world.nest_boxes.box_on(felled.pos).is_empty()
-	var oak: bool = not felled.is_empty() and str(felled.species) in world.cabin.OAK_SPECIES
-	var logs: int = world.fell(pos, REACH)
-	world.nest_boxes.drop_missing()  # 伐った木に掛けていた巣箱もなくなる
-	var sawed: bool = world.tools.last_machine == "chainsaw"
-	if not felled.is_empty():
-		_act(("saw" if sawed else "chop") if falls else "pull", felled.pos)
-	if falls and $Audio.has_method("play_after"):
-		$Audio.play_after("tree_fall", TREE_FALL_SOUND_DELAY)
-	if logs > 0:
-		var hodagi := "。コナラ・クヌギの丸太は、0 で林の日陰に置くとシイタケの原木になる(種駒は市場)" if oak else ""
-		$HUD.show_message("木を伐った(丸太 +%d本・%s)%s%s" % [logs, cutter_text(), "。掛けていたムクドリの巣箱も外れた" if had_box else "", hodagi], 6.0 if oak else 3.0)
-	elif logs == 0:
-		$HUD.show_message("木を抜いた(細くて丸太にはならない)")
-	elif world.cabin.cancel(pos):
-		$HUD.show_message("小屋の場所を取り消した")
-	elif world.well.cancel(pos):
-		$HUD.show_message("井戸の場所を取り消した")
-	elif world.pond.cancel(pos):
-		$HUD.show_message("池の場所を取り消した")
-
-# 根付いた木を間違えて伐らないように、1 回目は確認の文言だけ出す。確認を出したら true
-func _needs_fell_confirm(pos: Vector2) -> bool:
-	var f := world.forest
-	var i: int = f.nearest_index(pos, REACH, "")
-	if i < 0 or not f.is_established(f.trees[i]):
-		return false
-	var tree: Dictionary = f.trees[i]
-	var now: float = Time.get_ticks_msec() / 1000.0
-	if is_same(tree, _fell_pending) and now <= _fell_deadline:
-		_fell_pending = {}
-		return false
-	_fell_pending = tree
-	_fell_deadline = now + FELL_CONFIRM_SECONDS
-	var logs: int = f.wood_yield(tree)
-	var wood := "丸太%d本" % logs if logs > 0 else "細くて丸太にはならない"
-	$HUD.show_message("もう一度 Z で伐る: %s%s 樹齢%d年(%s)" % [tree_memorials.fell_prefix(tree), f.SPECIES[tree.species].name, int(f.real_age_years(tree)), wood], FELL_CONFIRM_SECONDS)
-	return true
-
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
@@ -780,7 +659,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_Q:
 			water_work.water()
 		KEY_Z:
-			_remove()
+			tree_work.remove()
 		KEY_H:
 			cabin_work.act()
 		KEY_C:
@@ -795,7 +674,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_L:
 			animal_work.feeder()
 		KEY_X:
-			_prune()
+			tree_work.prune()
 		KEY_M:
 			_next_sound_level()
 		KEY_F:
@@ -962,7 +841,7 @@ static func compass(to: Vector2) -> String:
 func daily_message(id: String) -> String:
 	return morning_news.daily_message(id)
 
-# テストが Main から呼ぶので残す(中身は field_work・water_work・cabin_work)
+# テストが Main から呼ぶので残す(中身は field_work・water_work・cabin_work・tree_work)
 func _sow(pos: Vector2) -> void:
 	field_work.sow(pos)
 
@@ -983,3 +862,9 @@ func _pond_action() -> void:
 
 func _cabin_action() -> void:
 	cabin_work.act()
+
+func _on_plant_tree(pos: Vector2) -> void:
+	tree_work.plant(pos)
+
+func _remove() -> void:
+	tree_work.remove()
