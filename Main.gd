@@ -22,6 +22,7 @@ const FriendsWork = preload("res://view/main/FriendsWork.gd")
 const CompostWork = preload("res://view/main/CompostWork.gd")
 const StatusLines = preload("res://view/main/StatusLines.gd")
 const Words = preload("res://view/main/Words.gd")
+const MorningNews = preload("res://view/main/MorningNews.gd")
 const GiftsView = preload("res://view/3d/GiftsView3D.gd")
 const CompostView = preload("res://view/3d/CompostView3D.gd")
 const REACH := 2.0    # 足元 2m 以内
@@ -60,6 +61,7 @@ var shiitake_work := ShiitakeWork.new(self)  # 原木シイタケ(2026-11-26)
 var friends_work := FriendsWork.new(self)    # 生き物と仲良くなったときの良いこと(2026-12-03)
 var compost_work := CompostWork.new(self)    # 堆肥場(抜いた草を堆肥にする。2026-12-03)
 var words := Words.new(self)                 # 品や道具の名前と単位(2026-12-29)
+var morning_news := MorningNews.new(self)    # 日付が変わったときの知らせ(2026-12-29)
 var status_lines := StatusLines.new(self)    # 左上と持ち物に出す行の文言(2026-12-29)
 
 func _ready() -> void:
@@ -277,7 +279,6 @@ func update_shovel(delta: float, holding: bool) -> void:
 		$Player.slippery = world.pond.is_on_ice(pos)
 
 func _check_new_day() -> void:
-	var f := world.forest
 	var id: String = world.check_new_day()
 	# 訪問者と話す画面を開いたまま日付をまたいだ: 前の日の人の画面なので閉じる(レビュー S7)。
 	# 市場の画面として閉じるのは、今日の人を「話し終えた」ことにして帰さないため
@@ -291,56 +292,7 @@ func _check_new_day() -> void:
 		if notice != "":
 			$HUD.show_message(notice, 15.0)
 		return
-	var lines := ["今日の発見: " + daily_message(id)]
-	if notice != "":
-		lines.push_front(notice)
-	var own_drops: int = f.pickups.filter(func(p): return absf(p.pos.x) <= world.land.HALF and absf(p.pos.y) <= world.land.HALF).size()
-	if own_drops > 0:
-		lines.append("育った木の根元に種が落ちている(%dか所)" % own_drops)
-	if not world.wilds.last_drops.is_empty():
-		lines.append("外の林で%sの種が落ちている(今日だけ。境界の外の木の根元)" % words._names_of(world.wilds.last_drops))
-	for sp in f.last_failed:
-		lines.append("%sの種 %d粒は芽が出なかった" % [f.SPECIES[sp].name, f.last_failed[sp]])
-	var g := world.garden
-	for kind in g.last_frost:
-		lines.append("霜で%sが枯れた(%d区画)" % [g.CROPS[kind].name, g.last_frost[kind]])
-	var p := world.pests
-	for d in p.last_damage:
-		lines.append(damage_text(d))
-	if not p.last_damage.is_empty():
-		lines.append("(餌台に餌や野菜を置いて生き物と仲良くなると、畑を荒らさなくなる。仲良し度 %d/%d・%d で荒らさない)" % [p.friendship, p.FRIEND_MAX, p.FRIEND_SAFE])
-	var weedy: int = g.weedy_count()
-	if weedy > 0:
-		lines.append("雑草が生えている区画がある(%d区画。E で抜く。わらを敷いた区画には生えない)" % weedy)
-	if g.frost_is_near(f.today()):
-		lines.append("もうすぐ霜が降りる(%s)。霜に弱い野菜は枯れるので、早めに収穫を" % g.frost_date_text())
-	lines.append_array(family_talk.family_help_lines())
-	if has_node("Visitor") and world.visitors.is_here():
-		lines.append("%sが訪ねてきた(C で話す)" % world.visitors.name_of(world.visitors.who()))
-	var pond := world.pond
-	if pond.last_gain > 0:
-		lines.append("%sで池に水がたまった(%d%%)" % ["雪" if is_snow_day(f.season) else "雨", pond.water])
-	for c in pond.last_arrivals:
-		lines.append("池に%sが来た" % pond.CREATURES[c].name)
-	if world.bees.last_arrivals > 0:
-		lines.append("空の巣箱に蜂が入った(%d箱)" % world.bees.last_arrivals)
-	lines.append_array(shiitake_work.morning_lines())
-	lines.append_array(friends_work.morning_lines())
-	if world.snow.last_fell:
-		lines.append("雪かきの道が雪で埋まった")
-	if not world.market.last_delivered.is_empty():
-		lines.append("冬に注文した春の種が届いた(%s)" % words.orders_text(world.market.last_delivered))
-	$HUD.show_message("\n".join(PackedStringArray(lines)), 15.0 if notice != "" else 10.0)
-
-# ゆうべ荒らされた区画の知らせ(Pests.last_damage の 1 件)
-func damage_text(d: Dictionary) -> String:
-	var who: String = world.wildlife.SPECIES[d.id].name
-	var crop: String = world.garden.CROPS[d.kind].name
-	if d.dug:
-		return "ゆうべ%sが来て、%sの区画を掘り返した(区画が空いた)" % [who, crop]
-	if d.gone:
-		return "ゆうべ%sが来て、%sを食べ尽くした(区画が空いた)" % [who, crop]
-	return "ゆうべ%sが来て、%sをかじった(その区画の収量が半分に)" % [who, crop]
+	$HUD.show_message("\n".join(morning_news.lines(id, notice)), 15.0 if notice != "" else 10.0)
 
 # ── 巣箱とはちみつ ─────────────────────────────────────────
 # J: 足元に巣箱を作る / くり抜く / はちみつを採る
@@ -626,23 +578,6 @@ func _fruit_message(result: String) -> String:
 				seasons.append(Msg.SEASON_NAMES[s])
 			return "%sが実るのは%s" % [fruit_name, "・".join(seasons)]
 	return "%sはまだ実らない(樹齢%d年から)" % [fruit_name, int(fruit.age)]
-
-# 発見の文言。雨の日は冬なら雪になる(降るものは WeatherView3D と同じ。効き目は雨と同じ)
-func daily_message(id: String) -> String:
-	var f := world.forest
-	if id == "rain" and is_snow_day(f.season):
-		return "雪が降った。今日は全部の木と野菜に水やり済み"
-	if id == "birch_seed" and f.wind_seed() != "birch":
-		var name: String = f.SPECIES[f.wind_seed()].name
-		return "%s(%sの種 +1)" % [Msg.SEED_ARRIVALS.get(f.wind_seed(), "風で%sの種が飛んできた") % name, name]
-	if id == "cedar_seed" and f.nut_seed() != "cedar":
-		var name: String = f.SPECIES[f.nut_seed()].name
-		return "%s(%sの種 +1)" % [Msg.SEED_ARRIVALS.get(f.nut_seed(), "風で%sの種が飛んできた") % name, name]
-	return Msg.DAILY_MESSAGES[id]
-
-# その季節の雨の日は雪になるか(雪の積もる土地の冬だけ。降るものは WeatherView3D と同じ)
-func is_snow_day(season: String) -> bool:
-	return season == "winter" and world.forest.snowy_winter()
 
 # プレイヤーの足元(m)
 func player_pos() -> Vector2:
@@ -1526,3 +1461,7 @@ func with_call(text: String, speaker := "visitor") -> String:
 
 static func compass(to: Vector2) -> String:
 	return Words.compass(to)
+
+# HUD とテストが Main から呼ぶので残す(中身は morning_news)
+func daily_message(id: String) -> String:
+	return morning_news.daily_message(id)

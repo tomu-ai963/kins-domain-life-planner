@@ -239,7 +239,7 @@ func diary_text() -> String:
 	var lines := PackedStringArray(["%d月%d日%sの日記" % [int(today.substr(5, 2)), int(today.substr(8, 2)), who], ""])
 	var todo := PackedStringArray()
 	if f.last_day == today and f.today_event != "":
-		todo.append(main.daily_message(f.today_event))
+		todo.append(main.morning_news.daily_message(f.today_event))
 	var now: Dictionary = g.today_counts()
 	if now.ripe > 0:
 		todo.append("収穫できる区画が %d ある" % now.ripe)
@@ -278,7 +278,7 @@ func _tomorrow_lines() -> PackedStringArray:
 	var lines := PackedStringArray()
 	var rain: bool = world.tomorrow_rain()
 	if rain:
-		lines.append("%sになりそう(水やりはいらない)" % ("雪" if main.is_snow_day(season) else "雨"))
+		lines.append("%sになりそう(水やりはいらない)" % ("雪" if main.morning_news.is_snow_day(season) else "雨"))
 	if g.frost_is_near(world.forest.today()):
 		lines.append("%sの霜が近い(霜に弱い野菜は早めに収穫を)" % g.frost_date_text())
 	var wild_drops: Array = world.wilds.dropping_on(world.forest.day_number() + 1)
