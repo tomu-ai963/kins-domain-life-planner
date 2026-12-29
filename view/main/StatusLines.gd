@@ -194,7 +194,7 @@ func nest_box_line() -> String:
 	if not nb.is_done(b):
 		return "ムクドリの巣箱: %d/%d日(%s)" % [b.days_done, nb.WORK_DAYS, "今日は済んだ" if nb.worked_today(b) else "L で続きを作る"]
 	if world.forest.season in nb.SEASONS:
-		match main.starling_time():  # 夜の巣箱の跡(2026-11-26)
+		match main.animal_work.starling_time():  # 夜の巣箱の跡(2026-11-26)
 			"night":
 				if b.get("traced_on", "") == world.forest.today():
 					return "ムクドリの巣箱: 今夜は%sを見つけた" % b.trace
