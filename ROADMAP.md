@@ -12,7 +12,7 @@
   - `Main.tscn` が 3D(メインシーン)。`Main2D.tscn` は移行前の 2D 表示を比較用に残したもの(要らなくなったら消してよい)
 - **ロジックと表示を分ける**(2026-10-31): 状態とルールは `logic/`(描画を持たない `RefCounted`)、見た目は `view/3d/`(3D)と `view/2d/`(2D・比較用)
   - `logic/GameWorld.gd` が `Forest`(木・種・水やり・発見)・`Land`(菜園・池)・`Garden`(畑の野菜)・`Pond`(池の作り込み)・`Cabin`(小屋)・`Seedlings`(苗づくり)・`Kitchen`(ストーブ)・`Quests`・`Market` などをまとめ、セーブを読み書きする。保存が必要な変更(`dirty`)を出す 13 の部品(Forest・Garden・Cabin・Pond・Seedlings・Kitchen・Wildlife・Visitors・Guide・Bees・Feeders・NestBoxes・Snow)で自動保存(2026-11-11 に数え直した。前は 6 つと書いていた)
-  - view は各ロジックの `changed` を受けて描き直す。`Main.gd` は入力をロジックに渡し、結果コードを文言にして HUD に出すだけ
+  - view は各ロジックの `changed` を受けて描き直す。`Main.gd` は入力をロジックに渡し、結果コードを文言にして HUD に出すだけ。左上と持ち物の行(`*_line` など)の文言は `view/main/StatusLines.gd`(2026-12-29 に Main から分けた。HUD からは今までどおり Main の同じ名前で呼ぶ)、決まった文言は `view/main/Messages.gd`
   - `Main.gd`・`HUD` は 2D と 3D で共通。プレイヤーの位置は `Player.ground_pos()`(m の Vector2)で受け取る
   - 座標の単位は **m**(ドメイン中心が原点、境界は ±50m)。ロジックの `Vector2(x, y)` は 3D の `Vector3(x, 高さ, y)`(画面の上 = -z = 北)。2D の view は ×40 して px で描く
   - セーブには `"unit": "m"` を書く。この印がない Godot 3 版のセーブ(px)は、読むときに 40 で割る
