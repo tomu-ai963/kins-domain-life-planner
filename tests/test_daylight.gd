@@ -367,7 +367,9 @@ func _test_rules_ignore_clock() -> void:
 	var age: float = f.real_age_years(age_probe)
 	for i in range(5):
 		_press(KEY_N)
-	_check(is_equal_approx(f.real_age_years(age_probe), age), "時間のプレビューで樹齢は変わらない")
+	# 樹齢は時計の秒で進むので、確かめるまでの 1 分以内のずれは許す
+	var grown: float = f.real_age_years(age_probe) - age
+	_check(grown >= 0.0 and grown < 60.0 / f.SECONDS_PER_YEAR, "時間のプレビューで樹齢は変わらない")
 	_check(f.today() == Time.get_date_string_from_system(), "時間のプレビューで日付は変わらない")
 	w.save_game()
 	var saved: String = FileAccess.get_file_as_string(TEST_SAVE)
